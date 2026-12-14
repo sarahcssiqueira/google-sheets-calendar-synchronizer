@@ -34,7 +34,14 @@ function setup(rows = [], calendarRows = [], options = {}) {
       };
     },
   };
+  let capacity = options.capacity ?? 1000;
   const sheet = {
+    getMaxRows: () => capacity,
+    insertRowsAfter(after, amount) {
+      assert.equal(after, capacity);
+      capacity += amount;
+      calls.push(["grow", after, amount]);
+    },
     getName: () => options.tab ?? "Events",
     getLastRow: () => options.lastRow ?? rows.length + 1,
     getRange(...range) {
@@ -51,7 +58,20 @@ function setup(rows = [], calendarRows = [], options = {}) {
           rows[range[0] - 2][range[1] - 1] = value;
         },
         setValues(values) {
+          const [first, column, height, width] = range;
+          assert.equal(first, rows.length + 2, "existing rows must never be rewritten");
+          assert.equal(column, 1);
+          assert.equal(width, 6);
+          assert.equal(height, values.length);
+          assert.ok(first + height - 1 <= capacity);
           calls.push(["write", ...range, structuredClone(values)]);
+          for (const cells of structuredClone(values)) {
+            rows.push(cells.map(value => {
+              if (typeof value !== "string") return value;
+              assert.ok(!value.startsWith("="), "Sheets would execute this formula");
+              return value.startsWith("'") ? value.slice(1) : value;
+            }));
+          }
         },
       };
     },
@@ -307,10 +327,9 @@ test("both actions honor reordered columns and a custom zone across leap day", (
     start: { ...payload.start, timeZone: "UTC" },
     end: { ...payload.end, timeZone: "UTC" },
   });
-  assert.deepEqual(calls.slice(-3), [
+  assert.deepEqual(calls.slice(-2), [
     ["list", "2024-02-29T00:00:00.000Z", "2024-03-01T00:00:00.000Z"],
-    ["read", 2, 2, 1, 1],
-    ["write", 2, 1, 1, 6, [reordered]],
+    ["read", 2, 1, 1, 6],
   ]);
 });
 
@@ -439,8 +458,76 @@ test("unresolved, cancelled and recurring targets never authorize writes", () =>
   assert.equal(calls.filter(([op]) => op === "error").length, ids.length);
 });
 
-test("export refuses to overwrite unresolved legacy IDs", () => {
-  const { run, calls } = setup([["legacy", ...row.slice(1)]], [row]);
-  assert.throws(() => run(exportLabel), /Row 2: legacy/);
-  assert.equal(calls.some(([op]) => op === "write"), false);
+test("export appends below drafts, legacy IDs, formulas and notes and ignores reordered matches", () => {
+  const rows = [
+    ["legacy", ...row.slice(1), "do not delete"],
+    ["", "Draft", start, end, "=A2", "2", "in progress"],
+    ["", "", "", "", "", "", "=COUNTA(A2:A3)"],
+  ];
+  const previous = structuredClone(rows);
+  const second = ["def", "Next", start, end, "", ""];
+  const events = [row, second];
+  const { run, calls, lifecycle } = setup(rows, events, { capacity: 4 });
+  run(exportLabel);
+  events.reverse();
+  run(exportLabel);
+  assert.deepEqual(rows, [...previous, row, second]);
+  assert.deepEqual(calls.filter(([op]) => ["write", "grow", "error"].includes(op)), [
+    ["grow", 4, 2], ["write", 5, 1, 2, 6, [row, second]],
+  ]);
+  assert.deepEqual(lifecycle, ["lock", "read", "flush", "release", "lock", "read", "flush", "release"]);
+});
+
+test("export reports duplicate IDs and differing fields without touching matched rows", () => {
+  const duplicate = ["dup", ...row.slice(1)];
+  const rows = [
+    ["abc", "Edited", start, new Date(end.getTime() + 1000), "Agenda", 5],
+    duplicate, duplicate,
+  ];
+  const previous = structuredClone(rows);
+  const fresh = ["fresh", ...row.slice(1)];
+  const { run, calls } = setup(rows, [row, duplicate, fresh]);
+  run(exportLabel);
+  assert.deepEqual(rows, [...previous, fresh]);
+  const errors = calls.filter(([op]) => op === "error");
+  assert.equal(errors.length, 2);
+  assert.match(errors[0][1], /Row 2 .*abc.*title, end with Calendar/);
+  assert.match(errors[1][1], /Rows 3, 4: duplicate ID dup/);
+});
+
+test("export skips ambiguous Calendar results and preserves a nonempty sheet on empty results", () => {
+  const rows = [["", "Draft", "", "", "", ""]];
+  const events = [row, row];
+  const { run, calls } = setup(rows, events);
+  run(exportLabel);
+  assert.ok(calls.some(([op, message]) => op === "error" && /Duplicate Calendar result/.test(message)));
+  calls.length = 0;
+  events.length = 0;
+  run(exportLabel);
+  assert.deepEqual(calls, lookup);
+  assert.deepEqual(rows, [["", "Draft", "", "", "", ""]]);
+});
+
+test("export escapes leading equals and quotes exactly once, then matches literal text", () => {
+  const rows = [];
+  const events = [
+    ["abc", "=1+1", start, end, "=SUM(1,2)", "2"],
+    ["def", "'=quoted", start, end, "normal", ""],
+  ];
+  const { run, calls } = setup(rows, events);
+  run(exportLabel);
+  run(exportLabel);
+  assert.deepEqual(rows, events);
+  const writes = calls.filter(([op]) => op === "write");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].at(-1)[0][1], "'=1+1");
+  assert.equal(writes[0].at(-1)[0][4], "'=SUM(1,2)");
+  assert.equal(calls.some(([op]) => op === "error"), false);
+});
+
+test("a competing export cannot read or append rows while the document is locked", () => {
+  const { run, calls, lifecycle } = setup([], [row], { busy: true });
+  assert.throws(() => run(exportLabel), /cannot lock/i);
+  assert.deepEqual(calls, lookup);
+  assert.deepEqual(lifecycle, ["lock"]);
 });

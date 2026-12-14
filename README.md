@@ -38,7 +38,16 @@ after the header regardless of the export window.
 
 By default A–F contain event ID, title, start, end, description and color.
 To reorder fields, use each index from 0 (A) to 5 (F) once in `columns`.
-Export overwrites A–F from row 2 for the returned events. Neither action modifies G.
+Both actions leave columns G onward untouched.
+
+### Safe export
+
+Export appends unseen Calendar IDs in A–F below the last populated row, including
+rows with formulas or notes in other columns. Leave row 1 for headers. Repeated
+exports skip identical matches. If an ID is ambiguous or the values differ,
+check the execution log and reconcile the differences before importing.
+Export never changes existing rows, including drafts and events outside the window.
+Titles and descriptions beginning with `=` are stored as literal text.
 
 ### Import validation
 
@@ -72,7 +81,6 @@ the import again. Clearing the ID requests a new event and can create a duplicat
 
 ### Calendar event IDs
 
-Export stops before overwriting any populated ID missing from the requested window.
 Keep the exact Calendar API `id` exported to the sheet. Import checks each populated
 ID before updating it. Recurring series and instances are skipped in both directions.
 If an old sheet contains truncated iCalUIDs, review the row errors in the Apps Script
