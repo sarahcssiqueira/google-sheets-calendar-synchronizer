@@ -28,6 +28,28 @@
 
 That's a sample of a [spreadsheet already correctly formatted](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) to work with the following script.
 
+## Local tests
+
+From the repository root, run the following command with Node.js 22 or later.
+
+```sh
+node --test
+```
+
+The tests run offline without Google credentials or package installation. They load
+`main.js` as a standalone script and invoke both sync actions registered by the
+menu. In-memory Google services simulate calendar events and sheet columns A–F.
+Only copy `main.js` into Apps Script.
+
+## Branch naming
+
+Use `code/issue-number-short-description` in lowercase with hyphens between words.
+For example, [STAB-01 — Establish automated testing foundation (#2)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/issues/2)
+uses `stab-01/2-automated-testing-foundation`.
+
+Link to the issue in documentation and use the `#2` format in commit messages
+and pull requests. Use `Closes #2` in the pull request description when it resolves the issue.
+
 ## References
 
 - [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive ](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
