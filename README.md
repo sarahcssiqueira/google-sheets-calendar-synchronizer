@@ -22,7 +22,23 @@
 ![Google Scripts editor](screenshots/access-google-script-editor.png)
 
 - In the Google App Scripts editor copy and paste the code in the [main.js](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/blob/master/main.js) file of this repository;
-- Make sure to **replace 'YOUR CALENDAR ID'** with the id of the Google Calendar you want to synchronize.
+- Enable the advanced Calendar service in Apps Script for imports.
+- Edit `SYNC_CONFIG` at the top of the script before running either action.
+
+### Synchronization settings
+
+Set `calendarId` to an accessible calendar ID and `sheetName` to the exact tab name.
+Select that tab before using the menu. Both actions stop if the active tab differs
+or the settings are invalid.
+
+Set `timeZone` to an IANA name such as `America/Sao_Paulo`. Export uses local
+midnight on `startDate` (inclusive) through midnight on `endDate` (exclusive).
+For all of 2026, use `2026-01-01` and `2027-01-01`. Import reads all data rows
+after the header regardless of the export window.
+
+By default A–F contain event ID, title, start, end, description and color.
+To reorder fields, use each index from 0 (A) to 5 (F) once in `columns`.
+Export overwrites A–F from row 2 for the returned events. Neither action modifies G.
 
 ### Sample Spreadsheet
 
