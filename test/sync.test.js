@@ -212,12 +212,31 @@ test("all duplicate IDs are skipped even when another field is invalid", () => {
   ]);
 });
 
-test("import retries a missing event as an insert with its original ID", () => {
-  const { run, calls, Events } = setup([row]);
-  Events.update = () => { throw new Error("Not Found"); };
-  run(importLabel);
-  assert.deepEqual(calls, [["calendar", calendarId], ["read", 2, 1, 1, 6], ["insert", payload, calendarId]]);
-});
+for (const [failure, reason] of [
+  [new Error("Not Found"), "event not found"],
+  [Object.assign(new Error("Unavailable"), { details: { code: 404 } }), "event not found"],
+  [Object.assign(new Error("Unavailable"), { code: 403 }), "access denied"],
+  [new Error("Insufficient permissions"), "access denied"],
+  [new Error("Temporary outage"), "update failed"],
+]) {
+  test("import preserves IDs and continues after " + failure.message, () => {
+    const rows = [[...row], ["def", ...row.slice(1)]];
+    const { run, calls, Events } = setup(rows);
+    const update = Events.update;
+    Events.update = (event, id, eventId) => {
+      update(event, id, eventId);
+      if (eventId === "abc") throw failure;
+    };
+    run(importLabel);
+    assert.deepEqual(rows.map(values => values[0]), ["abc", "def"]);
+    assert.deepEqual(calls, [
+      ["calendar", calendarId], ["read", 2, 1, 2, 6],
+      ["update", payload, calendarId, "abc"],
+      ["error", "Row 2 (ID abc): " + reason + " — " + failure.message],
+      ["update", { ...payload, id: "def" }, calendarId, "def"],
+    ]);
+  });
+}
 
 const lookup = [
   ["calendar", calendarId],

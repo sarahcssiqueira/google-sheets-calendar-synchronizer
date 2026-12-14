@@ -156,15 +156,24 @@ function importRows_() {
     }
 
     event.id = eventID;
-    try {
-      Calendar.Events.update(event, calendarId, eventID);
-    } catch (e) {
-      if (e.message && e.message.indexOf("Not Found") !== -1) {
-        Calendar.Events.insert(event, calendarId);
-      } else {
-        console.error("Error:", e);
-      }
+    updateEvent_(event, calendarId, eventID, rowNumber);
+  }
+}
+
+/** Keep the original ID for reconciliation if an update fails. */
+function updateEvent_(event, calendarId, eventID, rowNumber) {
+  try {
+    Calendar.Events.update(event, calendarId, eventID);
+  } catch (error) {
+    const message = String(error?.message || error);
+    const code = Number(error?.details?.code || error?.code);
+    let reason = "update failed";
+    if (code === 404 || code === 410 || /not found|gone|deleted/i.test(message)) {
+      reason = "event not found";
+    } else if (code === 401 || code === 403 || /forbidden|permission|access denied|unauthorized/i.test(message)) {
+      reason = "access denied";
     }
+    console.error("Row " + rowNumber + " (ID " + eventID + "): " + reason + " — " + message);
   }
 }
 
