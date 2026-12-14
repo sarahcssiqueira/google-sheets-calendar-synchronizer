@@ -63,6 +63,13 @@ event but Sheets could not save its ID, copy the logged ID into the indicated
 row before importing again. If the response lacked an ID or the run stopped
 unexpectedly, check Calendar first to avoid creating a duplicate.
 
+### Failed updates
+
+A populated event ID only permits an update. If Calendar rejects it, the import
+keeps the ID, logs the row number, ID and error in Apps Script, and continues
+with the next row. Check the calendar, event ID and permissions before running
+the import again. Clearing the ID requests a new event and can create a duplicate.
+
 ### Sample Spreadsheet
 
 That's a sample of a [spreadsheet already correctly formatted](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) to work with the following script.
