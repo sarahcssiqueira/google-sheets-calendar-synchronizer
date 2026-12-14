@@ -51,6 +51,14 @@ function syncContext_() {
   return { sheet, calendar, calendarId, timeZone, columns, from, to };
 }
 
+function isBlankCell_(value) {
+  return value == null || String(value).trim() === "";
+}
+
+function isValidDate_(value) {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
 /**
  * Creates or updates events in the configured calendar from spreadsheet rows.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
@@ -62,50 +70,60 @@ function createorUpdateEvents() {
   if (lastRow < 2) return;
   const events = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
 
+  // Count IDs before writing so even the first occurrence of a duplicate is skipped.
+  const idCounts = new Map();
   for (const shift of events) {
-    const eventID = shift[columns.id];
-    const eventsubject = shift[columns.title];
+    const id = String(shift[columns.id] ?? "").trim();
+    if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
+  }
+
+  for (const [index, shift] of events.entries()) {
+    if (shift.every(isBlankCell_)) continue;
+    const rowNumber = index + 2;
+    const eventID = String(shift[columns.id] ?? "");
+    const title = shift[columns.title];
     const startTime = shift[columns.start];
     const endTime = shift[columns.end];
-    const description = shift[columns.description];
     const color = shift[columns.color];
 
-    if (
-      eventID !== undefined &&
-      eventsubject !== undefined &&
-      description !== undefined &&
-      color !== undefined &&
-      startTime instanceof Date &&
-      endTime instanceof Date
-    ) {
-      const event = {
-        id: eventID,
-        summary: eventsubject,
-        description: description,
-        start: {
-          dateTime: startTime.toISOString(),
-          timeZone,
-        },
-        end: {
-          dateTime: endTime.toISOString(),
-          timeZone,
-        },
-        colorId: color,
-      };
+    const errors = [];
+    if (eventID !== eventID.trim()) errors.push("id contains surrounding whitespace");
+    if (idCounts.get(eventID.trim()) > 1) errors.push("duplicate id");
+    if (isBlankCell_(title)) errors.push("title is required");
+    if (!isValidDate_(startTime)) errors.push("start must be a valid date");
+    if (!isValidDate_(endTime)) errors.push("end must be a valid date");
+    if (isValidDate_(startTime) && isValidDate_(endTime) && endTime <= startTime) {
+      errors.push("end must be after start");
+    }
+    if (!isBlankCell_(color) && !/^(?:[1-9]|10|11)$/.test(String(color))) {
+      errors.push("color must be an ID from 1 to 11");
+    }
+    if (errors.length) {
+      for (const message of errors) console.error("Row " + rowNumber + ": " + message);
+      continue;
+    }
 
-      try {
-        let createOrUpdate;
-        if (event.id) {
-          createOrUpdate = Calendar.Events.update(event, calendarId, eventID);
-        } else {
-          createOrUpdate = Calendar.Events.insert(event, calendarId);
-        }
-      } catch (e) {
-        if (e.message && e.message.indexOf("Not Found") !== -1) {
-          createOrUpdate = Calendar.Events.insert(event, calendarId);
-        } else {
-          console.error("Error:", e);
-        }
+    const event = {
+      id: eventID,
+      summary: String(title),
+      description: String(shift[columns.description] ?? ""),
+      start: { dateTime: startTime.toISOString(), timeZone },
+      end: { dateTime: endTime.toISOString(), timeZone },
+    };
+    if (!isBlankCell_(color)) event.colorId = String(color);
+
+    try {
+      let createOrUpdate;
+      if (event.id) {
+        createOrUpdate = Calendar.Events.update(event, calendarId, eventID);
+      } else {
+        createOrUpdate = Calendar.Events.insert(event, calendarId);
+      }
+    } catch (e) {
+      if (e.message && e.message.indexOf("Not Found") !== -1) {
+        createOrUpdate = Calendar.Events.insert(event, calendarId);
+      } else {
+        console.error("Error:", e);
       }
     }
   }

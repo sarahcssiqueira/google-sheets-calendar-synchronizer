@@ -40,6 +40,18 @@ By default A–F contain event ID, title, start, end, description and color.
 To reorder fields, use each index from 0 (A) to 5 (F) once in `columns`.
 Export overwrites A–F from row 2 for the returned events. Neither action modifies G.
 
+### Import validation
+
+Each nonempty row needs a title and two date cells with the end later than the
+start. Description and color are optional. For color, use a
+[Calendar event color ID](https://developers.google.com/apps-script/reference/calendar/event-color)
+from 1 to 11. Leave the ID blank for a new event. An existing ID must appear
+only once and have no surrounding whitespace.
+
+Import skips all rows sharing a duplicate ID, even the first occurrence. Check
+the Apps Script execution log for each invalid row number and field. Empty rows
+are ignored and valid rows continue to sync.
+
 ### Sample Spreadsheet
 
 That's a sample of a [spreadsheet already correctly formatted](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) to work with the following script.

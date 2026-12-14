@@ -125,8 +125,59 @@ test("import skips non-date cells, updates existing IDs and inserts blank IDs", 
   run(importLabel);
   assert.deepEqual(calls, [
     ["calendar", calendarId], ["read", 2, 1, 4, 6],
+    ["error", "Row 2: start must be a valid date"],
     ["update", payload, calendarId, "abc"],
+    ["error", "Row 4: end must be a valid date"],
     ["insert", { ...payload, id: "", summary: "Lunch", description: "", colorId: "2" }, calendarId],
+  ]);
+});
+
+test("import reports each invalid field, ignores blank rows and continues", () => {
+  const { run, calls } = setup([
+    ["", "  ", "", "", "", ""],
+    ["", " ", new Date(NaN), new Date(NaN), "", "blue"],
+    ["", "Reversed", end, start, "", 0],
+    ["", "Equal", start, start, "", 12],
+    ["", "Fraction", start, end, "", 1.5],
+    ["", "No color", start, end, "", ""],
+    ["", "Numeric color", start, end, "", 11],
+    row,
+  ]);
+  run(importLabel);
+  const { colorId, ...withoutColor } = payload;
+  assert.deepEqual(calls.slice(2), [
+    ["error", "Row 3: title is required"],
+    ["error", "Row 3: start must be a valid date"],
+    ["error", "Row 3: end must be a valid date"],
+    ["error", "Row 3: color must be an ID from 1 to 11"],
+    ["error", "Row 4: end must be after start"],
+    ["error", "Row 4: color must be an ID from 1 to 11"],
+    ["error", "Row 5: end must be after start"],
+    ["error", "Row 5: color must be an ID from 1 to 11"],
+    ["error", "Row 6: color must be an ID from 1 to 11"],
+    ["insert", { ...withoutColor, id: "", summary: "No color", description: "" }, calendarId],
+    ["insert", { ...payload, id: "", summary: "Numeric color", description: "", colorId: "11" }, calendarId],
+    ["update", payload, calendarId, "abc"],
+  ]);
+});
+
+test("all duplicate IDs are skipped even when another field is invalid", () => {
+  const config = { columns: { id: 1, title: 0, start: 2, end: 3, description: 4, color: 5 } };
+  const { run, calls } = setup([
+    ["First", "dup", start, end, "", ""],
+    ["", "dup", start, end, "", ""],
+    ["Third", "dup", start, end, "", ""],
+    ["Padded", " abc2 ", start, end, "", ""],
+    ["Review", "abc", ...row.slice(2)],
+  ], [], { config });
+  run(importLabel);
+  assert.deepEqual(calls.slice(2), [
+    ["error", "Row 2: duplicate id"],
+    ["error", "Row 3: duplicate id"],
+    ["error", "Row 3: title is required"],
+    ["error", "Row 4: duplicate id"],
+    ["error", "Row 5: id contains surrounding whitespace"],
+    ["update", payload, calendarId, "abc"],
   ]);
 });
 
