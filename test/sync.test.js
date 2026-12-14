@@ -11,6 +11,15 @@ const end = new Date("2023-06-01T13:00:00Z");
 // Each fixture represents columns A–F in sheet order.
 function setup(rows = [], calendarRows = [], options = {}) {
   const calls = [];
+  const lifecycle = [];
+  let nextId = 1;
+  const lock = {
+    tryLock() {
+      lifecycle.push("lock");
+      return !options.busy;
+    },
+    releaseLock() { lifecycle.push("release"); },
+  };
   const menu = new Map();
   const ui = {
     createMenu() {
@@ -31,8 +40,15 @@ function setup(rows = [], calendarRows = [], options = {}) {
     getRange(...range) {
       return {
         getValues() {
+          lifecycle.push("read");
           calls.push(["read", ...range]);
           return rows.slice(0, range[2]);
+        },
+        setValue(value) {
+          lifecycle.push("save");
+          calls.push(["save", ...range, value]);
+          if (options.saveError) throw new Error("protected");
+          rows[range[0] - 2][range[1] - 1] = value;
         },
         setValues(values) {
           calls.push(["write", ...range, structuredClone(values)]);
@@ -55,7 +71,10 @@ function setup(rows = [], calendarRows = [], options = {}) {
   };
   const Events = {
     insert(event, id) {
+      lifecycle.push("insert");
       calls.push(["insert", structuredClone(event), id]);
+      if (options.insertError) throw new Error(options.insertError);
+      return "response" in options ? options.response : { id: "created" + nextId++ };
     },
     update(event, id, eventId) {
       calls.push(["update", structuredClone(event), id, eventId]);
@@ -72,7 +91,15 @@ function setup(rows = [], calendarRows = [], options = {}) {
         return date.toLocaleDateString("sv-SE", { timeZone: zone });
       },
     },
-    SpreadsheetApp: { getActiveSheet: () => sheet, getUi: () => ui },
+    LockService: { getDocumentLock: () => lock },
+    SpreadsheetApp: {
+      getActiveSheet: () => sheet,
+      getUi: () => ui,
+      flush() {
+        lifecycle.push("flush");
+        if (options.finalFlushError || (options.flushError && lifecycle.at(-2) === "save")) throw new Error("flush error");
+      },
+    },
     CalendarApp: {
       getCalendarById(id) {
         calls.push(["calendar", id]);
@@ -94,6 +121,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
   context.onOpen();
   return {
     calls,
+    lifecycle,
     Events,
     run(label) {
       const callback = menu.get(label);
@@ -106,14 +134,14 @@ function setup(rows = [], calendarRows = [], options = {}) {
 const importLabel = "Import Data from Sheet to Calendar";
 const exportLabel = "Export Calendar Events to Sheet";
 const row = ["abc", "Review", start, end, "Agenda", "5"];
-const payload = {
-  id: "abc",
+const newEvent = {
   summary: "Review",
   description: "Agenda",
   start: { dateTime: start.toISOString(), timeZone: "America/Sao_Paulo" },
   end: { dateTime: end.toISOString(), timeZone: "America/Sao_Paulo" },
   colorId: "5",
 };
+const payload = { ...newEvent, id: "abc" };
 
 test("import skips non-date cells, updates existing IDs and inserts blank IDs", () => {
   const { run, calls } = setup([
@@ -128,7 +156,8 @@ test("import skips non-date cells, updates existing IDs and inserts blank IDs", 
     ["error", "Row 2: start must be a valid date"],
     ["update", payload, calendarId, "abc"],
     ["error", "Row 4: end must be a valid date"],
-    ["insert", { ...payload, id: "", summary: "Lunch", description: "", colorId: "2" }, calendarId],
+    ["insert", { ...newEvent, summary: "Lunch", description: "", colorId: "2" }, calendarId],
+    ["save", 5, 1, "created1"],
   ]);
 });
 
@@ -144,7 +173,7 @@ test("import reports each invalid field, ignores blank rows and continues", () =
     row,
   ]);
   run(importLabel);
-  const { colorId, ...withoutColor } = payload;
+  const { colorId, ...withoutColor } = newEvent;
   assert.deepEqual(calls.slice(2), [
     ["error", "Row 3: title is required"],
     ["error", "Row 3: start must be a valid date"],
@@ -155,8 +184,10 @@ test("import reports each invalid field, ignores blank rows and continues", () =
     ["error", "Row 5: end must be after start"],
     ["error", "Row 5: color must be an ID from 1 to 11"],
     ["error", "Row 6: color must be an ID from 1 to 11"],
-    ["insert", { ...withoutColor, id: "", summary: "No color", description: "" }, calendarId],
-    ["insert", { ...payload, id: "", summary: "Numeric color", description: "", colorId: "11" }, calendarId],
+    ["insert", { ...withoutColor, summary: "No color", description: "" }, calendarId],
+    ["save", 7, 1, "created1"],
+    ["insert", { ...newEvent, summary: "Numeric color", description: "", colorId: "11" }, calendarId],
+    ["save", 8, 1, "created2"],
     ["update", payload, calendarId, "abc"],
   ]);
 });
@@ -261,3 +292,65 @@ test("both actions honor reordered columns and a custom zone across leap day", (
     ["write", 2, 1, 1, 6, [reordered]],
   ]);
 });
+
+test("repeated imports save only the new ID before updating that event", () => {
+  const rows = [["", ...row.slice(1), "keep G"]];
+  const { run, calls, lifecycle } = setup(rows);
+  run(importLabel);
+  assert.deepEqual(rows, [["created1", ...row.slice(1), "keep G"]]);
+  assert.deepEqual(lifecycle, ["lock", "read", "insert", "save", "flush", "flush", "release"]);
+  run(importLabel);
+  assert.deepEqual(calls.filter(([key]) => ["insert", "save", "update"].includes(key)), [
+    ["insert", newEvent, calendarId],
+    ["save", 2, 1, "created1"],
+    ["update", { ...payload, id: "created1" }, calendarId, "created1"],
+  ]);
+});
+
+test("the ID is written to its configured column when fields are reordered", () => {
+  const rows = [["Review", "", ...row.slice(2)]];
+  const config = { columns: { id: 1, title: 0, start: 2, end: 3, description: 4, color: 5 } };
+  const { run } = setup(rows, [], { config });
+  run(importLabel);
+  assert.deepEqual(rows, [["Review", "created1", ...row.slice(2)]]);
+});
+
+test("a competing import cannot read the sheet or write events", () => {
+  const { run, calls, lifecycle } = setup([row], [], { busy: true });
+  assert.throws(() => run(importLabel), /cannot lock/i);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(lifecycle, ["lock"]);
+});
+
+test("an exception during import still flushes before releasing the lock", () => {
+  const { run, lifecycle } = setup([row], [], { tab: "Other" });
+  assert.throws(() => run(importLabel), /configured sheet/);
+  assert.deepEqual(lifecycle, ["lock", "flush", "release"]);
+});
+
+test("the final flush cannot prevent lock release", () => {
+  const { run, lifecycle } = setup([], [], { finalFlushError: true });
+  assert.throws(() => run(importLabel), /flush error/);
+  assert.deepEqual(lifecycle, ["lock", "flush", "release"]);
+});
+
+for (const [label, options, diagnostic] of [
+  ["insert error", { insertError: "Not Found" }, /insert failed.*Not Found/],
+  ["empty response", { response: null }, /no valid ID/],
+  ["blank ID", { response: { id: " " } }, /no valid ID/],
+  ["write-back error", { saveError: true }, /created1.*write-back failed.*protected/],
+  ["flush error", { flushError: true }, /created1.*write-back failed.*flush error/],
+]) {
+  test(label + " reports the affected row without retrying creation", () => {
+    const rows = [["", ...row.slice(1)]];
+    const { run, lifecycle, calls } = setup(rows, [], options);
+    run(importLabel);
+    assert.equal(lifecycle.filter(action => action === "insert").length, 1);
+    assert.equal(lifecycle.at(-1), "release");
+    const errors = calls.filter(([key]) => key === "error");
+    assert.equal(errors.length, 1);
+    assert.match(errors[0][1], /Row 2/);
+    assert.match(errors[0][1], diagnostic);
+    if (!options.flushError) assert.deepEqual(rows, [["", ...row.slice(1)]]);
+  });
+}

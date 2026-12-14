@@ -65,6 +65,45 @@ function isValidDate_(value) {
  * @see https://developers.google.com/calendar/api/v3/reference/events/update
  */
 function createorUpdateEvents() {
+  const lock = LockService.getDocumentLock();
+  if (!lock || !lock.tryLock(5000)) {
+    throw new Error("Cannot lock this spreadsheet. Another import may already be running.");
+  }
+  try {
+    importRows_();
+  } finally {
+    try {
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+
+function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn) {
+  let created;
+  try {
+    created = Calendar.Events.insert(event, calendarId);
+  } catch (error) {
+    console.error("Row " + rowNumber + ": insert failed. " + error.message);
+    return;
+  }
+  if (!created || typeof created.id !== "string" || !created.id.trim()) {
+    console.error("Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
+    return;
+  }
+
+  try {
+    sheet.getRange(rowNumber, idColumn).setValue(created.id);
+    // Catch deferred Sheets errors while we still know the row and Calendar ID.
+    SpreadsheetApp.flush();
+  } catch (error) {
+    console.error("Row " + rowNumber + ": created event " + created.id +
+      ", but ID write-back failed. Restore the ID before importing again. " + error.message);
+  }
+}
+
+function importRows_() {
   const { sheet, calendarId, timeZone, columns } = syncContext_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
@@ -104,7 +143,6 @@ function createorUpdateEvents() {
     }
 
     const event = {
-      id: eventID,
       summary: String(title),
       description: String(shift[columns.description] ?? ""),
       start: { dateTime: startTime.toISOString(), timeZone },
@@ -112,16 +150,17 @@ function createorUpdateEvents() {
     };
     if (!isBlankCell_(color)) event.colorId = String(color);
 
+    if (!eventID) {
+      insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1);
+      continue;
+    }
+
+    event.id = eventID;
     try {
-      let createOrUpdate;
-      if (event.id) {
-        createOrUpdate = Calendar.Events.update(event, calendarId, eventID);
-      } else {
-        createOrUpdate = Calendar.Events.insert(event, calendarId);
-      }
+      Calendar.Events.update(event, calendarId, eventID);
     } catch (e) {
       if (e.message && e.message.indexOf("Not Found") !== -1) {
-        createOrUpdate = Calendar.Events.insert(event, calendarId);
+        Calendar.Events.insert(event, calendarId);
       } else {
         console.error("Error:", e);
       }
