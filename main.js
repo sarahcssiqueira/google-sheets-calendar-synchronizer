@@ -1,22 +1,74 @@
+const SYNC_CONFIG = {
+  calendarId: "YOUR CALENDAR ID",
+  sheetName: "Sheet1",
+  timeZone: "America/Sao_Paulo",
+  columns: { id: 0, title: 1, start: 2, end: 3, description: 4, color: 5 },
+  startDate: "2026-01-01",
+  endDate: "2027-01-01", // Exclusive
+};
+
+function syncContext_() {
+  const { calendarId, sheetName, timeZone, columns, startDate, endDate } = SYNC_CONFIG;
+  if (typeof calendarId !== "string" || !calendarId || /\s/.test(calendarId)) {
+    throw new Error("Set a valid calendarId in SYNC_CONFIG.");
+  }
+  if (typeof sheetName !== "string" || !sheetName.trim()) {
+    throw new Error("Set sheetName in SYNC_CONFIG.");
+  }
+  const fields = ["id", "title", "start", "end", "description", "color"];
+  if (!columns || Object.keys(columns).length !== 6 ||
+      !fields.every(field => Number.isInteger(columns[field]) &&
+        columns[field] >= 0 && columns[field] < 6) ||
+      new Set(Object.values(columns)).size !== 6) {
+    throw new Error("Map each field to a unique column from A to F (0–5).");
+  }
+  if (typeof timeZone !== "string" || !timeZone.trim()) {
+    throw new Error("Set timeZone in SYNC_CONFIG.");
+  }
+  // Reject unknown zones before Utilities can silently fall back to GMT.
+  new Intl.DateTimeFormat("en", { timeZone });
+  function boundary(value) {
+    const pattern = "yyyy-MM-dd";
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new Error("Use YYYY-MM-DD for export dates.");
+    }
+    const date = Utilities.parseDate(value, timeZone, pattern);
+    if (Utilities.formatDate(date, timeZone, pattern) !== value) {
+      throw new Error("Invalid export date: " + value);
+    }
+    return date;
+  }
+  const from = boundary(startDate);
+  const to = boundary(endDate);
+  if (!(from < to)) throw new Error("endDate must be after startDate.");
+
+  const sheet = SpreadsheetApp.getActiveSheet();
+  if (!sheet || sheet.getName() !== sheetName) {
+    throw new Error("Select the configured sheet: " + sheetName);
+  }
+  const calendar = CalendarApp.getCalendarById(calendarId);
+  if (!calendar) throw new Error("Calendar unavailable: " + calendarId);
+  return { sheet, calendar, calendarId, timeZone, columns, from, to };
+}
+
 /**
- * Creates or update an event in the user's default calendar from data inserted in a spreadsheet.
+ * Creates or updates events in the configured calendar from spreadsheet rows.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
  * @see https://developers.google.com/calendar/api/v3/reference/events/update
  */
 function createorUpdateEvents() {
-  const calendarId = "YOUR CALENDAR ID";
-  const sheet = SpreadsheetApp.getActiveSheet();
-  const events = sheet.getRange("A2:G1000").getValues();
-  let event;
+  const { sheet, calendarId, timeZone, columns } = syncContext_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const events = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
 
-  for (i = 0; i < events.length; i++) {
-    const shift = events[i];
-    const eventID = shift[0];
-    const eventsubject = shift[1];
-    const startTime = shift[2];
-    const endTime = shift[3];
-    const description = shift[4];
-    const color = shift[5];
+  for (const shift of events) {
+    const eventID = shift[columns.id];
+    const eventsubject = shift[columns.title];
+    const startTime = shift[columns.start];
+    const endTime = shift[columns.end];
+    const description = shift[columns.description];
+    const color = shift[columns.color];
 
     if (
       eventID !== undefined &&
@@ -32,11 +84,11 @@ function createorUpdateEvents() {
         description: description,
         start: {
           dateTime: startTime.toISOString(),
-          timeZone: "America/Sao_Paulo",
+          timeZone,
         },
         end: {
           dateTime: endTime.toISOString(),
-          timeZone: "America/Sao_Paulo",
+          timeZone,
         },
         colorId: color,
       };
@@ -59,39 +111,27 @@ function createorUpdateEvents() {
   }
 }
 
-/*
- * Creates or update an event in the user's spreadsheet from data inserted in a Google calendar
- * @see https://developers.google.com/calendar/api/v3/reference/events/insert
- * @see https://developers.google.com/calendar/api/v3/reference/events/update
+/**
+ * Writes calendar events in the configured date range to columns A–F of the sheet.
+ * @see https://developers.google.com/apps-script/reference/calendar/calendar#getEvents(Date,Date)
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
  */
 function exportCalendarEventsToSheet() {
-  const calendarId = "YOUR CALENDAR ID";
-  const startDate = new Date("2023-01-01");
-  const endDate = new Date("2023-12-31");
-  const calendar = CalendarApp.getCalendarById(calendarId);
-  const sheet = SpreadsheetApp.getActiveSheet();
-  const events = calendar.getEvents(startDate, endDate);
-  const data = [];
+  const { sheet, calendar, columns, from, to } = syncContext_();
+  const events = calendar.getEvents(from, to);
+  if (!events.length) return;
 
-  if (events.length > 0) {
-    for (let i = 0; i < events.length; i++) {
-      const event = events[i];
-      const eventID = event.getId().split("@")[0];
-      const eventTitle = event.getTitle();
-      const startTime = event.getStartTime();
-      const endTime = event.getEndTime();
-      const description = event.getDescription();
-      const color = event.getColor();
-
-      data.push([eventID, eventTitle, startTime, endTime, description, color]);
-    }
-
-    const numRows = data.length;
-    const numCols = data[0].length;
-    sheet.getRange(2, 1, numRows, numCols).setValues(data);
-  } else {
-    console.log("No events exist for the specified range");
-  }
+  const data = events.map(event => {
+    const row = [];
+    row[columns.id] = event.getId().split("@")[0];
+    row[columns.title] = event.getTitle();
+    row[columns.start] = event.getStartTime();
+    row[columns.end] = event.getEndTime();
+    row[columns.description] = event.getDescription();
+    row[columns.color] = event.getColor();
+    return row;
+  });
+  sheet.getRange(2, 1, data.length, 6).setValues(data);
 }
 
 /*
