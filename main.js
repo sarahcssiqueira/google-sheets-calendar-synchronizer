@@ -65,12 +65,16 @@ function isValidDate_(value) {
  * @see https://developers.google.com/calendar/api/v3/reference/events/patch
  */
 function createorUpdateEvents() {
+  withDocumentLock_(importRows_);
+}
+
+function withDocumentLock_(operation) {
   const lock = LockService.getDocumentLock();
   if (!lock || !lock.tryLock(5000)) {
-    throw new Error("Cannot lock this spreadsheet. Another import may already be running.");
+    throw new Error("Cannot lock this spreadsheet. Another sync may already be running.");
   }
   try {
-    importRows_();
+    operation();
   } finally {
     try {
       SpreadsheetApp.flush();
@@ -203,7 +207,7 @@ function checkUpdateTarget_(calendarId, id) {
 }
 
 /**
- * Writes calendar events in the configured date range to columns A–F of the sheet.
+ * Appends unseen calendar events in the configured date range to columns A–F.
  * @see https://developers.google.com/calendar/api/v3/reference/events/list
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
  */
@@ -239,19 +243,65 @@ function exportCalendarEventsToSheet() {
 
   // Wait for every page so a failed request cannot leave a partial export.
   if (!data.length) return;
-  const overlap = Math.min(data.length, sheet.getLastRow() - 1);
-  if (overlap > 0) {
-    const ids = new Set(data.map(row => row[columns.id]));
-    const existing = sheet.getRange(2, columns.id + 1, overlap, 1).getValues();
-    const conflicts = [];
-    existing.forEach(([id], index) => {
-      if (id !== "" && !ids.has(String(id))) conflicts.push("Row " + (index + 2) + ": " + id);
-    });
-    if (conflicts.length) {
-      throw new Error("Export stopped. Reconcile IDs absent from this export: " + conflicts.join(", "));
+  // Read the latest sheet rows and append under the same lock used by imports.
+  withDocumentLock_(() => appendNewEvents_(sheet, columns, data));
+}
+
+/** Quote formula-like text only at the Sheets write boundary. */
+function literalCell_(value) {
+  return typeof value === "string" && /^[=']/.test(value) ? "'" + value : value;
+}
+
+function appendNewEvents_(sheet, columns, data) {
+  const lastRow = Math.max(1, sheet.getLastRow());
+  const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
+  const byId = new Map();
+  existing.forEach((row, index) => {
+    const id = String(row[columns.id] ?? "").trim();
+    if (!id) return;
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(index + 2);
+  });
+
+  const counts = new Map();
+  for (const row of data) {
+    const id = row[columns.id];
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+
+  const pending = [];
+  for (const row of data) {
+    const id = row[columns.id];
+    const matches = byId.get(id) || [];
+    if (counts.get(id) > 1) {
+      console.error("Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
+    } else if (matches.length > 1) {
+      console.error("Rows " + matches.join(", ") + ": duplicate ID " + id + ". Resolve duplicate rows.");
+    } else if (matches.length === 1) {
+      const rowNumber = matches[0];
+      const current = existing[rowNumber - 2];
+      const differences = Object.keys(columns).filter(field => {
+        const index = columns[field];
+        const value = current[index];
+        const expected = row[index];
+        return expected instanceof Date
+          ? !isValidDate_(value) || value.getTime() !== expected.getTime()
+          : String(value) !== String(expected);
+      });
+      if (differences.length) {
+        console.error("Row " + rowNumber + " (ID " + id + "): compare " +
+          differences.join(", ") + " with Calendar before importing.");
+      }
+    } else {
+      pending.push(row.map(literalCell_));
     }
   }
-  sheet.getRange(2, 1, data.length, 6).setValues(data);
+
+  if (!pending.length) return;
+  const capacity = sheet.getMaxRows();
+  const required = lastRow + pending.length;
+  if (required > capacity) sheet.insertRowsAfter(capacity, required - capacity);
+  sheet.getRange(lastRow + 1, 1, pending.length, 6).setValues(pending);
 }
 
 /*
