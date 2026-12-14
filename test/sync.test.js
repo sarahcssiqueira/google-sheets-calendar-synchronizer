@@ -21,7 +21,13 @@ function setup(rows = [], calendarRows = [], options = {}) {
     releaseLock() { lifecycle.push("release"); },
   };
   const menu = new Map();
+  const alerts = [];
+  const alertLifecycle = [];
   const ui = {
+    alert(message) {
+      alerts.push(message);
+      alertLifecycle.push(lifecycle.at(-1));
+    },
     createMenu() {
       return {
         addItem(label, callback) {
@@ -58,6 +64,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
           rows[range[0] - 2][range[1] - 1] = value;
         },
         setValues(values) {
+          if (options.writeError) throw new Error("Cannot append");
           const [first, column, height, width] = range;
           assert.equal(first, rows.length + 2, "existing rows must never be rewritten");
           assert.equal(column, 1);
@@ -143,11 +150,17 @@ function setup(rows = [], calendarRows = [], options = {}) {
   return {
     calls,
     lifecycle,
+    alerts,
+    alertLifecycle,
+    runLegacyImport: () => context.importFromSheetMenu(),
     Events,
     run(label) {
       const callback = menu.get(label);
       assert.equal(typeof context[callback], "function", label);
+      const before = alerts.length;
       context[callback]();
+      assert.equal(alerts.length, before + 1, "show exactly one summary");
+      return alerts.at(-1);
     },
   };
 }
@@ -289,8 +302,8 @@ for (const [name, options] of Object.entries({
 })) {
   test(name + " prevents both sync actions from writing", () => {
     const { run, calls } = setup([row], [row], options);
-    for (const label of [importLabel, exportLabel]) assert.throws(() => run(label));
-    assert.ok(calls.every(([action]) => action === "calendar"));
+    for (const label of [importLabel, exportLabel]) assert.match(run(label), /— Stopped/);
+    assert.ok(calls.every(([action]) => action === "calendar" || action === "error"));
   });
 }
 
@@ -356,20 +369,20 @@ test("the ID is written to its configured column when fields are reordered", () 
 
 test("a competing import cannot read the sheet or write events", () => {
   const { run, calls, lifecycle } = setup([row], [], { busy: true });
-  assert.throws(() => run(importLabel), /cannot lock/i);
-  assert.deepEqual(calls, []);
+  assert.match(run(importLabel), /cannot lock/i);
+  assert.deepEqual(calls.map(([op]) => op), ["error"]);
   assert.deepEqual(lifecycle, ["lock"]);
 });
 
 test("an exception during import still flushes before releasing the lock", () => {
   const { run, lifecycle } = setup([row], [], { tab: "Other" });
-  assert.throws(() => run(importLabel), /configured sheet/);
+  assert.match(run(importLabel), /configured sheet/);
   assert.deepEqual(lifecycle, ["lock", "flush", "release"]);
 });
 
 test("the final flush cannot prevent lock release", () => {
   const { run, lifecycle } = setup([], [], { finalFlushError: true });
-  assert.throws(() => run(importLabel), /flush error/);
+  assert.match(run(importLabel), /flush error/);
   assert.deepEqual(lifecycle, ["lock", "flush", "release"]);
 });
 
@@ -434,7 +447,7 @@ test("a failed page leaves the previous export intact", () => {
     if (query.pageToken) throw new Error("Page unavailable");
     return { ...page, nextPageToken: "next" };
   };
-  assert.throws(() => run(exportLabel), /Page unavailable/);
+  assert.match(run(exportLabel), /Page unavailable/);
   assert.equal(calls.some(([op]) => op === "write"), false);
 });
 
@@ -526,8 +539,9 @@ test("export escapes leading equals and quotes exactly once, then matches litera
 
 test("a competing export cannot read or append rows while the document is locked", () => {
   const { run, calls, lifecycle } = setup([], [row], { busy: true });
-  assert.throws(() => run(exportLabel), /cannot lock/i);
-  assert.deepEqual(calls, lookup);
+  assert.match(run(exportLabel), /cannot lock/i);
+  assert.deepEqual(calls.slice(0, -1), lookup);
+  assert.equal(calls.at(-1)[0], "error");
   assert.deepEqual(lifecycle, ["lock"]);
 });
 
@@ -580,4 +594,100 @@ test("unsupported events are reported and skipped before editing or exporting", 
     ["patch", newEvent, calendarId, "abc"],
     ["calendar", calendarId],
   ]);
+});
+
+test("empty operations report once without writing", () => {
+  for (const label of [importLabel, exportLabel]) {
+    const { run, alerts } = setup();
+    run(label);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0], /Nothing to process/);
+    assert.match(alerts[0], /Skipped: 0 .* Failed: 0/);
+  }
+});
+
+test("both import callbacks show one summary after unlocking", () => {
+  const { run, alerts, runLegacyImport, alertLifecycle } = setup([["", ...row.slice(1)]]);
+  run(importLabel);
+  runLegacyImport();
+  assert.equal(alerts.length, 2);
+  assert.deepEqual(alertLifecycle, ["release", "release"]);
+  assert.match(alerts[0], /Import — Complete\nCreated: 1 .* Updated: 0/);
+  assert.match(alerts[1], /Import — Complete\nCreated: 0 .* Updated: 1/);
+});
+
+test("import counts invalid rows once, skips blanks and identifies failed updates", () => {
+  const { run, alerts, Events } = setup([
+    ["", "", "", "", "", ""],
+    ["", "", "", "", "", "bad"],
+    ["", ...row.slice(1)],
+    row,
+  ]);
+  Events.patch = () => { throw new Error("Not Found"); };
+  run(importLabel);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /Partial failure/);
+  assert.match(alerts[0], /Created: 1 .* Updated: 0/);
+  assert.match(alerts[0], /Skipped: 1 .* Failed: 1/);
+  assert.match(alerts[0], /Row 3: title.*start.*end.*color/);
+  assert.match(alerts[0], /Row 5 .*abc.*not found/);
+});
+
+test("a failed insert and an unconfirmed ID do not count as created", () => {
+  for (const options of [{ insertError: "Denied" }, { response: null }]) {
+    const { run, alerts } = setup([["", ...row.slice(1)]], [], options);
+    run(importLabel);
+    assert.match(alerts[0], /Import — Failed/);
+    assert.match(alerts[0], /Created: 0/);
+    assert.match(alerts[0], /Failed: 1/);
+    assert.match(alerts[0], /Row 2/);
+  }
+});
+
+test("write-back recovery IDs take priority over a long list of skipped rows", () => {
+  const rows = Array(12).fill(["", "No dates", "", "", "", ""]);
+  const { run, alerts } = setup([...rows, ["", ...row.slice(1)]], [], { saveError: true });
+  run(importLabel);
+  assert.match(alerts[0], /Partial failure/);
+  assert.match(alerts[0], /Created: 1/);
+  assert.match(alerts[0], /ID saves failed: 1.*before importing again/);
+  assert.match(alerts[0], /Row 14: created1/);
+  assert.match(alerts[0], /3 more.*execution logs/);
+});
+
+test("export distinguishes completed appends, unchanged rows and conflicts", () => {
+  const { run, alerts } = setup([], [row]);
+  run(exportLabel);
+  run(exportLabel);
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[0], /Export — Complete\nExported: 1\nSkipped: 0/);
+  assert.match(alerts[1], /Export — Complete\nExported: 0\nSkipped: 1/);
+  const mixed = setup([["abc", "Local title", ...row.slice(2)]], [row, ["def", ...row.slice(1)]]);
+  mixed.run(exportLabel);
+  assert.match(mixed.alerts[0], /Review skipped items/);
+  assert.match(mixed.alerts[0], /Exported: 1\nSkipped: 1/);
+  assert.match(mixed.alerts[0], /Row 2/i);
+});
+
+test("failed batch writes and flushes never claim an export succeeded", () => {
+  for (const options of [{ writeError: true }, { finalFlushError: true }]) {
+    const { run, alertLifecycle, calls } = setup([], [row, ["def", ...row.slice(1)]], options);
+    const message = run(exportLabel);
+    assert.match(message, /Export — Stopped\nExported: 0/);
+    assert.match(message, /Failed: 2/);
+    assert.match(message, /Check the sheet/);
+    assert.deepEqual(alertLifecycle, ["release"]);
+    assert.ok(calls.some(([op]) => op === "error"));
+  }
+});
+
+test("deferred ID save failures keep the recovery ID visible after releasing the lock", () => {
+  const { run, calls, alertLifecycle } = setup([["", ...row.slice(1)]], [], { finalFlushError: true });
+  const message = run(importLabel);
+  assert.match(message, /Stopped/);
+  assert.match(message, /Created: 1/);
+  assert.match(message, /ID saves failed: 1/);
+  assert.match(message, /Row 2: created1/);
+  assert.deepEqual(alertLifecycle, ["release"]);
+  assert.ok(calls.some(([op, detail]) => op === "error" && /created1.*flush error/.test(detail)));
 });
