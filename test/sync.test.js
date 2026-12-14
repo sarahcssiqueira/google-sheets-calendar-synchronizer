@@ -42,7 +42,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
         getValues() {
           lifecycle.push("read");
           calls.push(["read", ...range]);
-          return rows.slice(0, range[2]);
+          return rows.slice(0, range[2]).map(row => row.slice(range[1] - 1, range[1] - 1 + range[3]));
         },
         setValue(value) {
           lifecycle.push("save");
@@ -56,20 +56,21 @@ function setup(rows = [], calendarRows = [], options = {}) {
       };
     },
   };
-  const calendar = {
-    getEvents(from, to) {
-      calls.push(["list", from.toISOString(), to.toISOString()]);
-      return calendarRows.map(([id, title, begin, finish, description, color]) => ({
-        getId: () => id,
-        getTitle: () => title,
-        getStartTime: () => begin,
-        getEndTime: () => finish,
-        getDescription: () => description,
-        getColor: () => color,
-      }));
-    },
-  };
+  const calendar = {};
   const Events = {
+    get(id, eventId) {
+      assert.equal(id, calendarId);
+      return { id: eventId };
+    },
+    list(id, query) {
+      assert.equal(id, calendarId);
+      calls.push(["list", query.timeMin, query.timeMax]);
+      return { items: calendarRows.map(([id, summary, begin, finish, description, colorId]) => ({
+        id, summary, description, colorId, iCalUID: "different@google.com",
+        start: { dateTime: begin.toISOString() },
+        end: { dateTime: finish.toISOString() },
+      })) };
+    },
     insert(event, id) {
       lifecycle.push("insert");
       calls.push(["insert", structuredClone(event), id]);
@@ -243,9 +244,9 @@ const lookup = [
   ["list", "2023-01-01T03:00:00.000Z", "2024-01-01T03:00:00.000Z"],
 ];
 
-test("export strips ID suffixes and writes six columns starting at A2", () => {
+test("export preserves API IDs and writes six columns starting at A2", () => {
   const second = ["def", "Lunch", end, new Date("2023-06-01T14:00:00Z"), "", "2"];
-  const { run, calls } = setup([], [["abc@google.com", ...row.slice(1)], second]);
+  const { run, calls } = setup([], [row, second]);
   run(exportLabel);
   assert.deepEqual(calls, [...lookup, ["write", 2, 1, 2, 6, [row, second]]]);
 });
@@ -306,8 +307,9 @@ test("both actions honor reordered columns and a custom zone across leap day", (
     start: { ...payload.start, timeZone: "UTC" },
     end: { ...payload.end, timeZone: "UTC" },
   });
-  assert.deepEqual(calls.slice(-2), [
+  assert.deepEqual(calls.slice(-3), [
     ["list", "2024-02-29T00:00:00.000Z", "2024-03-01T00:00:00.000Z"],
+    ["read", 2, 2, 1, 1],
     ["write", 2, 1, 1, 6, [reordered]],
   ]);
 });
@@ -373,3 +375,72 @@ for (const [label, options, diagnostic] of [
     if (!options.flushError) assert.deepEqual(rows, [["", ...row.slice(1)]]);
   });
 }
+
+test("an exported timed event updates the exact same API ID", () => {
+  const out = setup([], [["api123", ...row.slice(1)]]);
+  out.run(exportLabel);
+  const rows = out.calls.at(-1).at(-1);
+  const input = setup(rows);
+  input.run(importLabel);
+  assert.deepEqual(input.calls.filter(([op]) => ["insert", "update"].includes(op)), [
+    ["update", { ...payload, id: "api123" }, calendarId, "api123"],
+  ]);
+});
+
+test("export follows empty pages and ignores recurring entries sharing an iCalUID", () => {
+  const { run, Events, calls } = setup([], [row]);
+  const [event] = Events.list(calendarId, {}).items;
+  const tokens = [];
+  Events.list = (id, query) => {
+    tokens.push(query.pageToken);
+    if (!query.pageToken) return { nextPageToken: "second" };
+    if (query.pageToken === "second") return {
+      items: [
+        { ...event, id: "series", recurrence: ["RRULE:FREQ=DAILY"] },
+        { ...event, id: "one", recurringEventId: "series" },
+        { ...event, id: "two", recurringEventId: "series" },
+      ],
+      nextPageToken: "last",
+    };
+    return { items: [event] };
+  };
+  run(exportLabel);
+  assert.deepEqual(tokens, [undefined, "second", "last"]);
+  assert.deepEqual(calls.filter(([op]) => op === "write"), [["write", 2, 1, 1, 6, [row]]]);
+});
+
+test("a failed page leaves the previous export intact", () => {
+  const { run, Events, calls } = setup([], [row]);
+  const page = Events.list(calendarId, {});
+  Events.list = (_, query) => {
+    if (query.pageToken) throw new Error("Page unavailable");
+    return { ...page, nextPageToken: "next" };
+  };
+  assert.throws(() => run(exportLabel), /Page unavailable/);
+  assert.equal(calls.some(([op]) => op === "write"), false);
+});
+
+test("unresolved, cancelled and recurring targets never authorize writes", () => {
+  const ids = ["legacy", "unknown", "series", "instance", "gone"];
+  const rows = ids.map(id => [id, ...row.slice(1)]);
+  const { run, calls, Events } = setup(rows);
+  Events.get = (_, id) => {
+    if (id === "legacy") throw new Error("Not Found");
+    return {
+      unknown: { id: "different" },
+      series: { id, recurrence: ["RRULE:FREQ=DAILY"] },
+      instance: { id, recurringEventId: "series" },
+      gone: { id, status: "cancelled" },
+    }[id];
+  };
+  run(importLabel);
+  assert.deepEqual(rows.map(r => r[0]), ids);
+  assert.equal(calls.some(([op]) => ["insert", "update", "write"].includes(op)), false);
+  assert.equal(calls.filter(([op]) => op === "error").length, ids.length);
+});
+
+test("export refuses to overwrite unresolved legacy IDs", () => {
+  const { run, calls } = setup([["legacy", ...row.slice(1)]], [row]);
+  assert.throws(() => run(exportLabel), /Row 2: legacy/);
+  assert.equal(calls.some(([op]) => op === "write"), false);
+});
