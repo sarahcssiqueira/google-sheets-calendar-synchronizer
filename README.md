@@ -52,6 +52,18 @@ Import skips all rows sharing a duplicate ID, even the first occurrence. Check
 the Apps Script execution log for each invalid row number and field. Empty rows
 are ignored and valid rows continue to sync.
 
+### Supported edits
+
+Both directions skip all-day events, recurring series and instances, and special
+event types such as birthdays, out-of-office entries and focus time. The execution
+log identifies skipped events. Only ordinary timed events are supported.
+
+When updating an event, import patches the title, start, end and description.
+An empty description clears the existing description. A blank color preserves
+the current color on update and uses the calendar default on creation. Supplying
+a color ID sets that color. The patch omits attendees, location, reminders and
+other fields outside the sheet.
+
 ### Saving new event IDs
 
 Only one import can read and update the spreadsheet at a time. When a row has

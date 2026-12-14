@@ -60,7 +60,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
   const Events = {
     get(id, eventId) {
       assert.equal(id, calendarId);
-      return { id: eventId };
+      return { id: eventId, start: newEvent.start, end: newEvent.end };
     },
     list(id, query) {
       assert.equal(id, calendarId);
@@ -77,8 +77,8 @@ function setup(rows = [], calendarRows = [], options = {}) {
       if (options.insertError) throw new Error(options.insertError);
       return "response" in options ? options.response : { id: "created" + nextId++ };
     },
-    update(event, id, eventId) {
-      calls.push(["update", structuredClone(event), id, eventId]);
+    patch(event, id, eventId) {
+      calls.push(["patch", structuredClone(event), id, eventId]);
     },
   };
   const context = vm.createContext({
@@ -142,7 +142,6 @@ const newEvent = {
   end: { dateTime: end.toISOString(), timeZone: "America/Sao_Paulo" },
   colorId: "5",
 };
-const payload = { ...newEvent, id: "abc" };
 
 test("import skips non-date cells, updates existing IDs and inserts blank IDs", () => {
   const { run, calls } = setup([
@@ -155,7 +154,7 @@ test("import skips non-date cells, updates existing IDs and inserts blank IDs", 
   assert.deepEqual(calls, [
     ["calendar", calendarId], ["read", 2, 1, 4, 6],
     ["error", "Row 2: start must be a valid date"],
-    ["update", payload, calendarId, "abc"],
+    ["patch", newEvent, calendarId, "abc"],
     ["error", "Row 4: end must be a valid date"],
     ["insert", { ...newEvent, summary: "Lunch", description: "", colorId: "2" }, calendarId],
     ["save", 5, 1, "created1"],
@@ -189,7 +188,7 @@ test("import reports each invalid field, ignores blank rows and continues", () =
     ["save", 7, 1, "created1"],
     ["insert", { ...newEvent, summary: "Numeric color", description: "", colorId: "11" }, calendarId],
     ["save", 8, 1, "created2"],
-    ["update", payload, calendarId, "abc"],
+    ["patch", newEvent, calendarId, "abc"],
   ]);
 });
 
@@ -209,7 +208,7 @@ test("all duplicate IDs are skipped even when another field is invalid", () => {
     ["error", "Row 3: title is required"],
     ["error", "Row 4: duplicate id"],
     ["error", "Row 5: id contains surrounding whitespace"],
-    ["update", payload, calendarId, "abc"],
+    ["patch", newEvent, calendarId, "abc"],
   ]);
 });
 
@@ -223,18 +222,18 @@ for (const [failure, reason] of [
   test("import preserves IDs and continues after " + failure.message, () => {
     const rows = [[...row], ["def", ...row.slice(1)]];
     const { run, calls, Events } = setup(rows);
-    const update = Events.update;
-    Events.update = (event, id, eventId) => {
-      update(event, id, eventId);
+    const patch = Events.patch;
+    Events.patch = (event, id, eventId) => {
+      patch(event, id, eventId);
       if (eventId === "abc") throw failure;
     };
     run(importLabel);
     assert.deepEqual(rows.map(values => values[0]), ["abc", "def"]);
     assert.deepEqual(calls, [
       ["calendar", calendarId], ["read", 2, 1, 2, 6],
-      ["update", payload, calendarId, "abc"],
+      ["patch", newEvent, calendarId, "abc"],
       ["error", "Row 2 (ID abc): " + reason + " — " + failure.message],
-      ["update", { ...payload, id: "def" }, calendarId, "def"],
+      ["patch", newEvent, calendarId, "def"],
     ]);
   });
 }
@@ -289,7 +288,7 @@ test("import reaches row 1001 without reading G", () => {
   run(importLabel);
   assert.deepEqual(calls, [
     ["calendar", calendarId], ["read", 2, 1, 1000, 6],
-    ["update", payload, calendarId, "abc"],
+    ["patch", newEvent, calendarId, "abc"],
   ]);
 });
 
@@ -303,9 +302,9 @@ test("both actions honor reordered columns and a custom zone across leap day", (
   run(importLabel);
   run(exportLabel);
   assert.deepEqual(calls[2][1], {
-    ...payload,
-    start: { ...payload.start, timeZone: "UTC" },
-    end: { ...payload.end, timeZone: "UTC" },
+    ...newEvent,
+    start: { ...newEvent.start, timeZone: "UTC" },
+    end: { ...newEvent.end, timeZone: "UTC" },
   });
   assert.deepEqual(calls.slice(-3), [
     ["list", "2024-02-29T00:00:00.000Z", "2024-03-01T00:00:00.000Z"],
@@ -321,10 +320,10 @@ test("repeated imports save only the new ID before updating that event", () => {
   assert.deepEqual(rows, [["created1", ...row.slice(1), "keep G"]]);
   assert.deepEqual(lifecycle, ["lock", "read", "insert", "save", "flush", "flush", "release"]);
   run(importLabel);
-  assert.deepEqual(calls.filter(([key]) => ["insert", "save", "update"].includes(key)), [
+  assert.deepEqual(calls.filter(([key]) => ["insert", "save", "patch"].includes(key)), [
     ["insert", newEvent, calendarId],
     ["save", 2, 1, "created1"],
-    ["update", { ...payload, id: "created1" }, calendarId, "created1"],
+    ["patch", newEvent, calendarId, "created1"],
   ]);
 });
 
@@ -382,8 +381,8 @@ test("an exported timed event updates the exact same API ID", () => {
   const rows = out.calls.at(-1).at(-1);
   const input = setup(rows);
   input.run(importLabel);
-  assert.deepEqual(input.calls.filter(([op]) => ["insert", "update"].includes(op)), [
-    ["update", { ...payload, id: "api123" }, calendarId, "api123"],
+  assert.deepEqual(input.calls.filter(([op]) => ["insert", "patch"].includes(op)), [
+    ["patch", newEvent, calendarId, "api123"],
   ]);
 });
 
@@ -435,7 +434,7 @@ test("unresolved, cancelled and recurring targets never authorize writes", () =>
   };
   run(importLabel);
   assert.deepEqual(rows.map(r => r[0]), ids);
-  assert.equal(calls.some(([op]) => ["insert", "update", "write"].includes(op)), false);
+  assert.equal(calls.some(([op]) => ["insert", "patch", "write"].includes(op)), false);
   assert.equal(calls.filter(([op]) => op === "error").length, ids.length);
 });
 
@@ -443,4 +442,55 @@ test("export refuses to overwrite unresolved legacy IDs", () => {
   const { run, calls } = setup([["legacy", ...row.slice(1)]], [row]);
   assert.throws(() => run(exportLabel), /Row 2: legacy/);
   assert.equal(calls.some(([op]) => op === "write"), false);
+});
+
+test("a title edit clears an empty description, preserves blank color and omits unmanaged metadata", () => {
+  const { run, calls, Events } = setup([["abc", "New title", start, end, "", ""]]);
+  const target = {
+    ...newEvent,
+    id: "abc",
+    eventType: "default",
+    attendees: [{ email: "guest@example.com" }],
+    reminders: { useDefault: true },
+    location: "Office",
+    extendedProperties: { private: { note: "keep" } },
+  };
+  Events.get = () => target;
+  const patch = Events.patch;
+  Events.patch = (changes, ...args) => {
+    patch(changes, ...args);
+    Object.assign(target, changes);
+  };
+  const expected = { ...target, summary: "New title", description: "" };
+  run(importLabel);
+  assert.deepEqual(calls.slice(2), [[
+    "patch",
+    { summary: "New title", description: "", start: newEvent.start, end: newEvent.end },
+    calendarId,
+    "abc",
+  ]]);
+  assert.deepEqual(structuredClone(target), expected);
+});
+
+test("unsupported events are reported and skipped before editing or exporting", () => {
+  const unsupported = [
+    { id: "allday", start: { date: "2023-06-01" }, end: { date: "2023-06-02" } },
+    { ...newEvent, id: "special", eventType: "focusTime" },
+    { ...newEvent, id: "recurring", recurrence: ["RRULE:FREQ=DAILY"] },
+    { id: "incomplete", start: newEvent.start },
+  ];
+  const rows = unsupported.map(({ id }) => [id, ...row.slice(1)]);
+  const { run, calls, Events } = setup([...rows, row]);
+  Events.get = (_, id) => unsupported.find(event => event.id === id) || { ...newEvent, id };
+  Events.list = () => ({ items: unsupported });
+  run(importLabel);
+  run(exportLabel);
+  assert.deepEqual(calls.slice(2), [
+    ["error", "Row 2 (ID allday): skipped all-day event"],
+    ["error", "Row 3 (ID special): skipped event type focusTime"],
+    ["error", "Row 4 (ID recurring): skipped recurring event"],
+    ["error", "Row 5 (ID incomplete): skipped event without start or end time"],
+    ["patch", newEvent, calendarId, "abc"],
+    ["calendar", calendarId],
+  ]);
 });
