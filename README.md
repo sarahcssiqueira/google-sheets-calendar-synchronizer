@@ -52,6 +52,17 @@ Import skips all rows sharing a duplicate ID, even the first occurrence. Check
 the Apps Script execution log for each invalid row number and field. Empty rows
 are ignored and valid rows continue to sync.
 
+### Saving new event IDs
+
+Only one import can read and update the spreadsheet at a time. When a row has
+no ID, the import creates an event and immediately saves its Calendar ID in
+that row's ID cell (column A by default). The next import updates that event.
+
+Check the Apps Script execution log after a failure. If Calendar created the
+event but Sheets could not save its ID, copy the logged ID into the indicated
+row before importing again. If the response lacked an ID or the run stopped
+unexpectedly, check Calendar first to avoid creating a duplicate.
+
 ### Sample Spreadsheet
 
 That's a sample of a [spreadsheet already correctly formatted](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) to work with the following script.
