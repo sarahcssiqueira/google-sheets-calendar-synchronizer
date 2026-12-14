@@ -22,7 +22,7 @@
 ![Google Scripts editor](screenshots/access-google-script-editor.png)
 
 - In the Google App Scripts editor copy and paste the code in the [main.js](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/blob/master/main.js) file of this repository;
-- Enable the advanced Calendar service in Apps Script for imports.
+- Enable the advanced Calendar service in Apps Script for both import and export.
 - Edit `SYNC_CONFIG` at the top of the script before running either action.
 
 ### Synchronization settings
@@ -69,6 +69,15 @@ A populated event ID only permits an update. If Calendar rejects it, the import
 keeps the ID, logs the row number, ID and error in Apps Script, and continues
 with the next row. Check the calendar, event ID and permissions before running
 the import again. Clearing the ID requests a new event and can create a duplicate.
+
+### Calendar event IDs
+
+Export stops before overwriting any populated ID missing from the requested window.
+Keep the exact Calendar API `id` exported to the sheet. Import checks each populated
+ID before updating it. Recurring series and instances are skipped in both directions.
+If an old sheet contains truncated iCalUIDs, review the row errors in the Apps Script
+execution log. Export to a separate tab and verify each match before copying its API
+ID back. Clearing an ID requests creation of a new event.
 
 ### Sample Spreadsheet
 

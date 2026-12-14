@@ -48,7 +48,7 @@ function syncContext_() {
   }
   const calendar = CalendarApp.getCalendarById(calendarId);
   if (!calendar) throw new Error("Calendar unavailable: " + calendarId);
-  return { sheet, calendar, calendarId, timeZone, columns, from, to };
+  return { sheet, calendarId, timeZone, columns, from, to };
 }
 
 function isBlankCell_(value) {
@@ -163,6 +163,7 @@ function importRows_() {
 /** Keep the original ID for reconciliation if an update fails. */
 function updateEvent_(event, calendarId, eventID, rowNumber) {
   try {
+    checkUpdateTarget_(calendarId, eventID);
     Calendar.Events.update(event, calendarId, eventID);
   } catch (error) {
     const message = String(error?.message || error);
@@ -177,26 +178,75 @@ function updateEvent_(event, calendarId, eventID, rowNumber) {
   }
 }
 
+function isRecurring_(event) {
+  return Boolean(event.recurringEventId || event.originalStartTime ||
+    (event.recurrence && event.recurrence.length));
+}
+
+/** Resolve only exact API IDs. Never infer an ID from an iCalUID. */
+function checkUpdateTarget_(calendarId, id) {
+  const target = Calendar.Events.get(calendarId, id);
+  if (!target || target.id !== id || target.status === "cancelled") {
+    throw new Error("Unresolved event ID. Reconcile the row with Calendar.");
+  }
+  if (isRecurring_(target)) {
+    throw new Error("Recurring series and instances cannot be edited.");
+  }
+}
+
 /**
  * Writes calendar events in the configured date range to columns A–F of the sheet.
- * @see https://developers.google.com/apps-script/reference/calendar/calendar#getEvents(Date,Date)
+ * @see https://developers.google.com/calendar/api/v3/reference/events/list
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
  */
 function exportCalendarEventsToSheet() {
-  const { sheet, calendar, columns, from, to } = syncContext_();
-  const events = calendar.getEvents(from, to);
-  if (!events.length) return;
+  const { sheet, calendarId, columns, from, to, timeZone } = syncContext_();
+  const query = {
+    timeMin: from.toISOString(),
+    timeMax: to.toISOString(),
+    singleEvents: true,
+    orderBy: "startTime",
+  };
+  const data = [];
+  do {
+    const page = Calendar.Events.list(calendarId, query);
+    for (const event of page.items || []) {
+      if (event.status === "cancelled") continue;
+      if (isRecurring_(event)) {
+        console.log("Skipping recurring event " + event.id);
+        continue;
+      }
+      if (!event.id) throw new Error("Calendar returned an event without an ID.");
+      const row = [];
+      row[columns.id] = event.id;
+      row[columns.title] = event.summary || "";
+      row[columns.start] = event.start.dateTime
+        ? new Date(event.start.dateTime)
+        : Utilities.parseDate(event.start.date, timeZone, "yyyy-MM-dd");
+      row[columns.end] = event.end.dateTime
+        ? new Date(event.end.dateTime)
+        : Utilities.parseDate(event.end.date, timeZone, "yyyy-MM-dd");
+      row[columns.description] = event.description || "";
+      row[columns.color] = event.colorId || "";
+      data.push(row);
+    }
+    query.pageToken = page.nextPageToken;
+  } while (query.pageToken);
 
-  const data = events.map(event => {
-    const row = [];
-    row[columns.id] = event.getId().split("@")[0];
-    row[columns.title] = event.getTitle();
-    row[columns.start] = event.getStartTime();
-    row[columns.end] = event.getEndTime();
-    row[columns.description] = event.getDescription();
-    row[columns.color] = event.getColor();
-    return row;
-  });
+  // Wait for every page so a failed request cannot leave a partial export.
+  if (!data.length) return;
+  const overlap = Math.min(data.length, sheet.getLastRow() - 1);
+  if (overlap > 0) {
+    const ids = new Set(data.map(row => row[columns.id]));
+    const existing = sheet.getRange(2, columns.id + 1, overlap, 1).getValues();
+    const conflicts = [];
+    existing.forEach(([id], index) => {
+      if (id !== "" && !ids.has(String(id))) conflicts.push("Row " + (index + 2) + ": " + id);
+    });
+    if (conflicts.length) {
+      throw new Error("Export stopped. Reconcile IDs absent from this export: " + conflicts.join(", "));
+    }
+  }
   sheet.getRange(2, 1, data.length, 6).setValues(data);
 }
 
