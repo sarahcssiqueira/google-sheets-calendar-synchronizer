@@ -6,7 +6,8 @@
     "test": "node --test",
     "build": "esbuild src/main.ts --legal-comments=inline --charset=utf8 --target=es2020 --outfile=dist/main.js",
     "test:build": "npm run build && node --test",
-    "refresh": "npm run build && node -e \"require('node:fs').copyFileSync('dist/main.js', 'main.js')\""
+    "refresh": "npm run build && node -e \"require('node:fs').copyFileSync('dist/main.js', 'main.js')\"",
+    "push:dev": "npm run test:build && node scripts/push-dev.cjs"
   },
   "devDependencies": {
     "@types/google-apps-script": "^2.0.19",
