@@ -4,7 +4,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test",
-    "build": "esbuild src/main.ts --legal-comments=inline --charset=utf8 --target=es2020 --outfile=dist/main.js",
+    "build": "node scripts/build.cjs",
     "test:build": "npm run build && node --test",
     "refresh": "npm run build && node -e \"require('node:fs').copyFileSync('dist/main.js', 'main.js')\"",
     "push:dev": "npm run test:build && node scripts/push-dev.cjs"

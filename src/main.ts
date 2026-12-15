@@ -1,4 +1,4 @@
-/** Generated from src/main.ts. Edit SYNC_CONFIG here only in your Apps Script copy.
+/** Generated from src/. Edit SYNC_CONFIG here only in your Apps Script copy.
  * The export window ends at midnight on endDate, exclusive.
  * @preserve
  */
@@ -17,14 +17,28 @@ const SYNC_CONFIG = {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
  * @preserve
  */
-function syncContext_(): SyncContext {
-  const { calendarId, sheetName, timeZone, columns, startDate, endDate } = SYNC_CONFIG;
-  if (typeof calendarId !== "string" || !calendarId || /\s/.test(calendarId)) {
-    throw new Error("Set a valid calendarId in SYNC_CONFIG.");
+function syncContext_(write = false, range?: PanelTarget & DateRange): SyncContext {
+  const sheet = SpreadsheetApp.getActiveSheet();
+  if (range) checkPanel_(range, sheet);
+  const saved = readSettings_(sheet);
+  const { calendarId, timeZone, startDate, endDate } = saved ?? SYNC_CONFIG;
+  const { sheetName, columns } = SYNC_CONFIG;
+  if (!saved && (!sheetName.trim() || sheet.getName() !== sheetName)) {
+    throw new Error("Open Sync settings for this tab or select the configured sheet: " + sheetName);
   }
-  if (typeof sheetName !== "string" || !sheetName.trim()) {
-    throw new Error("Set sheetName in SYNC_CONFIG.");
+  if (!calendarId || /\s/.test(calendarId)) {
+    throw new Error("Choose a calendar in Sync settings or set calendarId in SYNC_CONFIG.");
   }
+  validateColumns_(columns);
+  const { from, to } = range
+    ? validateWindow_(range.startDate, shiftDay_(range.endDate, 1), timeZone)
+    : validateWindow_(startDate, endDate, timeZone);
+  if (saved) assertCalendarAccess_(calendarId, write);
+  else if (!CalendarApp.getCalendarById(calendarId)) throw new Error("Calendar unavailable: " + calendarId);
+  return { sheet, calendarId, timeZone, columns, from, to, saved };
+}
+
+function validateColumns_(columns: Columns) {
   const fields: (keyof Columns)[] = ["id", "title", "start", "end", "description", "color"];
   if (!columns || Object.keys(columns).length !== 6 ||
       !fields.every(field => Number.isInteger(columns[field]) &&
@@ -32,6 +46,9 @@ function syncContext_(): SyncContext {
       new Set(Object.values(columns)).size !== 6) {
     throw new Error("Map each field to a unique column from A to F (0–5).");
   }
+}
+
+function validateWindow_(startDate: string, endDate: string, timeZone: string) {
   if (typeof timeZone !== "string" || !timeZone.trim()) {
     throw new Error("Set timeZone in SYNC_CONFIG.");
   }
@@ -52,13 +69,7 @@ function syncContext_(): SyncContext {
   const to = boundary(endDate);
   if (!(from < to)) throw new Error("endDate must be after startDate.");
 
-  const sheet = SpreadsheetApp.getActiveSheet();
-  if (!sheet || sheet.getName() !== sheetName) {
-    throw new Error("Select the configured sheet: " + sheetName);
-  }
-  const calendar = CalendarApp.getCalendarById(calendarId);
-  if (!calendar) throw new Error("Calendar unavailable: " + calendarId);
-  return { sheet, calendarId, timeZone, columns, from, to };
+  return { from, to };
 }
 
 /**
@@ -85,7 +96,7 @@ function isValidDate_(value: unknown): value is Date {
  * @see https://developers.google.com/apps-script/reference/lock/lock
  * @preserve
  */
-function runSync_(operation: Operation, sync: (result: SyncResult) => void) {
+function runSync_(operation: Operation, sync: (result: SyncResult) => void, alert = true) {
   const result: SyncResult = {
     created: 0, updated: 0, exported: 0, skipped: 0, failed: 0,
     recovery: [], details: [],
@@ -97,7 +108,9 @@ function runSync_(operation: Operation, sync: (result: SyncResult) => void) {
     console.error(error.stack || String(error));
     result.stopped = error.message || String(error);
   }
-  SpreadsheetApp.getUi().alert(syncMessage_(operation, result));
+  const message = syncMessage_(operation, result);
+  if (alert) SpreadsheetApp.getUi().alert(message);
+  return message;
 }
 
 /**
@@ -224,7 +237,7 @@ function insertAndSaveId_(
  * @preserve
  */
 function importRows_(result: SyncResult) {
-  const { sheet, calendarId, timeZone, columns } = syncContext_();
+  const { sheet, calendarId, timeZone, columns } = syncContext_(true);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   const events: unknown[][] = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
@@ -359,8 +372,8 @@ function exportCalendarEventsToSheet() {
  * @see https://developers.google.com/calendar/api/v3/reference/events/list
  * @preserve
  */
-function exportEvents_(result: SyncResult) {
-  const { sheet, calendarId, columns, from, to } = syncContext_();
+function exportEvents_(result: SyncResult, range?: PanelTarget & DateRange) {
+  const { sheet, calendarId, columns, from, to, saved } = syncContext_(false, range);
   const query: ListQuery = {
     timeMin: from.toISOString(),
     timeMax: to.toISOString(),
@@ -396,7 +409,13 @@ function exportEvents_(result: SyncResult) {
   if (!data.length) return;
   // Read the latest sheet rows and append under the same lock used by imports.
   try {
-    withDocumentLock_(() => appendNewEvents_(sheet, columns, data, result));
+    withDocumentLock_(() => {
+      if (range) checkPanel_(range, SpreadsheetApp.getActiveSheet());
+      if (JSON.stringify(readSettings_(sheet)) !== JSON.stringify(saved)) {
+        throw new Error("Sync settings changed during export. Try again.");
+      }
+      appendNewEvents_(sheet, columns, data, result);
+    });
     result.exported = result.pending || 0;
   } catch (error) {
     // A spreadsheet error can surface during flush, after setValues returned.
@@ -490,6 +509,8 @@ function onOpen() {
   ui.createMenu("Sync Data with Calendar")
     .addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet")
     .addItem("Import Data from Sheet to Calendar", "createorUpdateEvents")
+    .addSeparator()
+    .addItem("Sync settings", "showSyncSettings")
     .addSeparator()
     .addSubMenu(
       ui.createMenu("About").addItem("Documentation", "showDocumentation")

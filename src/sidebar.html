@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 16px; color: #182b36; font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere }
+  h1 { font-size: 18px; margin: 0 }
+  h2 { font-size: 15px; border-top: 1px solid #d9e1e3; margin: 16px 0 6px; padding-top: 14px }
+  p { font-size: 13px; color: #4a5c65; margin: 5px 0 10px }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+  label { display: block; margin-top: 10px; font-weight: 600 }
+  input, select, button { font: inherit; color: inherit; background: white; border: 1px solid #81939d; border-radius: 6px; padding: 8px; min-width: 0 }
+  input:not([type=checkbox]), select { display: block; margin-top: 4px; width: 100% }
+  input[type=checkbox] { accent-color: #096654; margin: 0 4px 0 0 }
+  button { cursor: pointer; color: #096654; font-weight: 600 }
+  button:disabled { opacity: .55; cursor: default }
+  button:hover:enabled { background: #edf8f5 }
+  :focus-visible { outline: 3px solid #2864ce; outline-offset: 2px }
+  #save { background: #096654; color: white; border-color: #096654 }
+  #save:hover:enabled { background: #054c40 }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px }
+  #message { white-space: pre-wrap; color: #096654; margin-top: 12px }
+  #message.error { color: #a42424 }
+  #reset, #cancel { border-color: transparent; padding-inline: 2px; font-size: 13px }
+  #cancel { float: right }
+</style>
+</head>
+<body>
+<button id="cancel" type="button">Cancel</button>
+<h1 id="sheet">Sync settings</h1>
+<p>Saved settings apply to all editors of this tab.</p>
+<form id="panel">
+  <fieldset id="fields" disabled>
+    <label for="calendar">Calendar</label>
+    <select id="calendar" required aria-describedby="access"></select>
+    <p id="access"></p>
+    <label for="zone">Time zone</label>
+    <input id="zone" required placeholder="America/Sao_Paulo">
+    <h2>Calendar to sheet</h2>
+    <label for="preset">Date range</label>
+    <select id="preset">
+      <option value="">Custom dates</option>
+      <option value="week">This week</option>
+      <option value="month">Next month</option>
+      <option value="30">Next 30 days</option>
+    </select>
+    <label for="start">From</label>
+    <input id="start" type="date" required>
+    <label for="end">Through (inclusive)</label>
+    <input id="end" type="date" required>
+    <p>Save sets these dates as defaults. Export once appends new events for these dates without changing defaults.</p>
+    <div class="actions">
+      <button id="save" type="submit">Save</button>
+      <button id="export" type="button">Export once</button>
+    </div>
+    <button id="reset" type="button">Reset shared settings…</button>
+  </fieldset>
+</form>
+<p id="message" role="status" aria-live="polite"></p>
+<script>
+  const el = id => document.getElementById(id);
+  let panel;
+  function notify(text, error = false) {
+    el('message').className = error ? 'error' : '';
+    el('message').textContent = text;
+  }
+  function request(label, success) {
+    el('fields').disabled = el('cancel').disabled = true;
+    notify(label);
+    function finish() {
+      el('fields').disabled = !panel;
+      el('cancel').disabled = false;
+    }
+    return google.script.run.withSuccessHandler(value => {
+      success(value);
+      finish();
+    }).withFailureHandler(error => {
+      finish();
+      notify(error.message || String(error), true);
+    });
+  }
+  function updateAccess() {
+    const target = panel.calendars.find(c => c.id === el('calendar').value);
+    const savedTarget = target && target.id === panel.calendarId &&
+      el('zone').value === panel.timeZone;
+    el('export').disabled = !savedTarget;
+    el('save').disabled = !target || !!panel.invalid;
+    if (panel.invalid) {
+      el('export').disabled = true;
+      notify('Invalid saved settings. Back up the tab and reset on an empty tab before syncing.', true);
+      return;
+    }
+    el('access').textContent = target
+      ? target.id + ' · ' + (['owner','writer'].includes(target.accessRole) ? 'Read and write' : 'Read only. Export only.')
+      : 'Choose an accessible calendar.';
+    notify(target && !savedTarget ? 'Save the tab settings before exporting.' : '');
+  }
+  function setDates(range) {
+    el('start').value = range.startDate;
+    el('end').value = range.endDate;
+  }
+  function render(data) {
+    panel = data;
+    el('sheet').textContent = data.sheetName;
+    const picker = el('calendar');
+    picker.replaceChildren(new Option('Select a calendar', ''));
+    for (const c of data.calendars) {
+      picker.add(new Option(c.name + ' · ' + c.accessRole + ' · ' + c.id, c.id));
+    }
+    picker.value = data.calendarId;
+    el('zone').value = data.timeZone;
+    el('reset').disabled = !data.saved;
+    el('preset').value = '';
+    setDates(data);
+    updateAccess();
+    if (data.calendarId && !picker.value) notify('Configured calendar unavailable. Check access or reopen the sidebar.', true);
+  }
+  const identity = () => ({ sheetId: panel.sheetId, revision: panel.revision });
+  function dates() {
+    return { startDate: el('start').value, endDate: el('end').value };
+  }
+  function valid() {
+    if (!el('panel').reportValidity()) return false;
+    if (el('end').value < el('start').value) {
+      notify('Choose an end date on or after the start date.', true);
+      return false;
+    }
+    return true;
+  }
+  el('panel').oninput = event => {
+    if (['start','end','zone'].includes(event.target.id)) el('preset').value = '';
+    updateAccess();
+  };
+  el('preset').onchange = () => {
+    const preset = el('preset').value;
+    if (preset) {
+      el('preset').value = '';
+      request('Calculating dates…', range => {
+        el('preset').value = preset;
+        setDates(range);
+        updateAccess();
+      }).getSyncPreset(preset, el('zone').value);
+    }
+  };
+  el('panel').onsubmit = event => {
+    event.preventDefault();
+    if (el('save').disabled || !valid()) return;
+    request('Saving…', data => {
+      render(data);
+      notify('Settings saved for this tab.');
+    }).saveSyncPanel({ ...identity(), ...dates(), calendarId: el('calendar').value,
+      timeZone: el('zone').value, showStatus: false });
+  };
+  el('export').onclick = () => {
+    if (!el('export').disabled && valid()) {
+      request('Exporting…', summary => notify(summary)).exportSyncRange({ ...identity(), ...dates() });
+    }
+  };
+  el('reset').onclick = () => {
+    if (confirm('Remove the shared settings for this tab and return to the script defaults?')) {
+      request('Resetting…', render).resetSyncPanel(identity());
+    }
+  };
+  el('cancel').onclick = () => google.script.host.close();
+  request('Loading calendars…', render).getSyncPanel();
+</script>
+</body>
+</html>
