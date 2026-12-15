@@ -7,6 +7,11 @@ const SYNC_CONFIG = {
   endDate: "2027-01-01", // Exclusive
 };
 
+/**
+ * Validates the active sheet and calendar and parses the export dates in the configured time zone.
+ * @see https://developers.google.com/apps-script/reference/utilities/utilities
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ */
 function syncContext_() {
   const { calendarId, sheetName, timeZone, columns, startDate, endDate } = SYNC_CONFIG;
   if (typeof calendarId !== "string" || !calendarId || /\s/.test(calendarId)) {
@@ -51,15 +56,27 @@ function syncContext_() {
   return { sheet, calendarId, timeZone, columns, from, to };
 }
 
+/**
+ * Treats empty cells and whitespace-only values as blank.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ */
 function isBlankCell_(value) {
   return value == null || String(value).trim() === "";
 }
 
+/**
+ * Checks that a sheet value is a Date with a finite timestamp.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ */
 function isValidDate_(value) {
   return value instanceof Date && Number.isFinite(value.getTime());
 }
 
-/** Display one result after the operation has flushed writes and released its lock. */
+/**
+ * Runs a sync action and shows its summary after any document lock has been released.
+ * @see https://developers.google.com/apps-script/reference/base/ui
+ * @see https://developers.google.com/apps-script/reference/lock/lock
+ */
 function runSync_(operation, sync) {
   const result = {
     created: 0, updated: 0, exported: 0, skipped: 0, failed: 0,
@@ -74,6 +91,10 @@ function runSync_(operation, sync) {
   SpreadsheetApp.getUi().alert(syncMessage_(operation, result));
 }
 
+/**
+ * Formats the alert with recovery instructions before other row details.
+ * @see https://developers.google.com/apps-script/reference/base/ui
+ */
 function syncMessage_(operation, result) {
   const { created, updated, exported, skipped, failed, recovery, details, stopped } = result;
   const completed = created + updated + exported;
@@ -100,11 +121,18 @@ function syncMessage_(operation, result) {
   return lines.join("\n");
 }
 
-/** Keep menus loaded before the callback rename working until the next reload. */
+/**
+ * Routes older menu entries to the current import callback until the spreadsheet reloads.
+ * @see https://developers.google.com/apps-script/guides/menus
+ */
 function importFromSheetMenu() {
   createorUpdateEvents();
 }
 
+/**
+ * Counts a failed or skipped item and logs diagnostic details separately from the alert.
+ * @see https://developers.google.com/apps-script/guides/logging
+ */
 function recordIssue_(result, outcome, message, diagnostic = message) {
   result[outcome]++;
   result.details.push(message);
@@ -120,6 +148,11 @@ function createorUpdateEvents() {
   runSync_("Import", result => withDocumentLock_(() => importRows_(result)));
 }
 
+/**
+ * Serializes sync operations on this spreadsheet and flushes pending writes before releasing the lock.
+ * @see https://developers.google.com/apps-script/reference/lock/lock
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ */
 function withDocumentLock_(operation) {
   const lock = LockService.getDocumentLock();
   if (!lock || !lock.tryLock(5000)) {
@@ -136,6 +169,11 @@ function withDocumentLock_(operation) {
   }
 }
 
+/**
+ * Creates an event and records its ID for recovery if the sheet write fails.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/insert
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ */
 function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result) {
   let created;
   try {
@@ -162,6 +200,11 @@ function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result)
   }
 }
 
+/**
+ * Validates rows in columns A–F and skips every occurrence of a duplicate event ID.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ * @see https://developers.google.com/calendar/api/v3/reference/events
+ */
 function importRows_(result) {
   const { sheet, calendarId, timeZone, columns } = syncContext_();
   const lastRow = sheet.getLastRow();
@@ -220,7 +263,10 @@ function importRows_(result) {
   }
 }
 
-/** Keep the original ID for reconciliation if an update fails. */
+/**
+ * Patches only managed fields and preserves the row ID if the update fails.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/patch
+ */
 function updateEvent_(event, calendarId, eventID, rowNumber, result) {
   try {
     const reason = checkUpdateTarget_(calendarId, eventID);
@@ -244,7 +290,10 @@ function updateEvent_(event, calendarId, eventID, rowNumber, result) {
   }
 }
 
-/** Only ordinary, non-recurring timed events map to the sheet's managed fields. */
+/**
+ * Returns a reason to skip the event, or an empty string for a supported timed event.
+ * @see https://developers.google.com/calendar/api/v3/reference/events
+ */
 function unsupportedReason_(event) {
   if (event.status === "cancelled") return "cancelled event";
   if (event.recurringEventId || event.originalStartTime || event.recurrence?.length) {
@@ -256,7 +305,11 @@ function unsupportedReason_(event) {
   return "";
 }
 
-/** Resolve only exact API IDs. Never infer an ID from an iCalUID. */
+/**
+ * Verifies the exact Calendar API event ID before editing. An iCalUID cannot replace this ID.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/get
+ * @see https://developers.google.com/calendar/api/v3/reference/events
+ */
 function checkUpdateTarget_(calendarId, id) {
   const target = Calendar.Events.get(calendarId, id);
   if (!target || target.id !== id || target.status === "cancelled") {
@@ -274,6 +327,10 @@ function exportCalendarEventsToSheet() {
   runSync_("Export", exportEvents_);
 }
 
+/**
+ * Collects supported events from every result page before writing to the sheet.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/list
+ */
 function exportEvents_(result) {
   const { sheet, calendarId, columns, from, to } = syncContext_();
   const query = {
@@ -325,11 +382,18 @@ function exportEvents_(result) {
   }
 }
 
-/** Quote formula-like text only at the Sheets write boundary. */
+/**
+ * Escapes leading equals signs and apostrophes so Sheets preserves the original text.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ */
 function literalCell_(value) {
   return typeof value === "string" && /^[=']/.test(value) ? "'" + value : value;
 }
 
+/**
+ * Appends unique unseen IDs and reports differences without replacing existing rows.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ */
 function appendNewEvents_(sheet, columns, data, result) {
   const lastRow = Math.max(1, sheet.getLastRow());
   const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
@@ -385,8 +449,9 @@ function appendNewEvents_(sheet, columns, data, result) {
   sheet.getRange(lastRow + 1, 1, pending.length, 6).setValues(pending);
 }
 
-/*
- * Menu
+/**
+ * Adds the synchronization menu when an editor opens the spreadsheet.
+ * @see https://developers.google.com/apps-script/guides/menus
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
@@ -400,6 +465,10 @@ function onOpen() {
     .addToUi();
 }
 
+/**
+ * Opens a dialog with a link to the project documentation.
+ * @see https://developers.google.com/apps-script/guides/dialogs
+ */
 function showDocumentation() {
   var htmlOutput = HtmlService.createHtmlOutput(
     '<p>For more info, visit <a href="https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer" target="_blank">this link</a>.'
@@ -408,6 +477,10 @@ function showDocumentation() {
   ui.showModalDialog(htmlOutput, "Documentation");
 }
 
+/**
+ * Calls the HTML service client API to close a dialog when run in the browser.
+ * @see https://developers.google.com/apps-script/guides/html/reference/host
+ */
 function closeDialog() {
   google.script.host.close();
 }

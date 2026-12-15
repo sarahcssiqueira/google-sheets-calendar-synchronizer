@@ -13,7 +13,7 @@ tab. Changes and deletions do not propagate automatically.
 1. In Google Calendar, create a private test calendar. Open its **Settings and sharing**
    and copy the **Calendar ID** under **Integrate calendar**. Use an account that can
    read and edit events. Leave guests off test events.
-2. Create a Google spreadsheet you can edit. Name the tab `Events`. In row 1 enter
+2. Create a Google spreadsheet you can edit. Name the tab `Events` and set `sheetName` to `Events` in step 5. In row 1 enter
    the six headers below. Format C and D as **Date time**. Check the spreadsheet
    time zone under **File → Settings** so the displayed times match your intent.
 3. From that spreadsheet, open **Extensions → Apps Script**. Paste the complete
@@ -155,14 +155,23 @@ uses `stab-01/2-automated-testing-foundation`.
 Link to the issue in documentation and use the `#2` format in commit messages
 and pull requests. Use `Closes #2` in the pull request description when it resolves the issue.
 
-## References
+## Google API references
+
+The [bound script](https://developers.google.com/apps-script/guides/bound) adds a [custom menu](https://developers.google.com/apps-script/guides/menus) when an editor opens the spreadsheet. Save the script and reload the sheet to refresh the menu. No deployment is required.
+
+| Action | Google documentation |
+| --- | --- |
+| Import a row with a blank ID | [Create an event](https://developers.google.com/calendar/api/v3/reference/events/insert) |
+| Import a row with an existing ID | [Look up the event](https://developers.google.com/calendar/api/v3/reference/events/get) and [patch its managed fields](https://developers.google.com/calendar/api/v3/reference/events/patch) |
+| Export events that overlap the date window | [List events and follow page tokens](https://developers.google.com/calendar/api/v3/reference/events/list) |
+| Check values for the color column | [Calendar event color IDs](https://developers.google.com/calendar/api/v3/reference/colors/get) |
+| Investigate skipped rows or failed writes | [Apps Script execution logs](https://developers.google.com/apps-script/guides/logging) |
+
+## Further reading
 
 - [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive ](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
 - [G Suite Pro Tips](https://workspace.google.com/blog/productivity-collaboration/g-suite-pro-tip-how-to-automatically-add-a-schedule-from-google-sheets-into-calendar)
-- [Class Calendar](<https://developers.google.com/apps-script/reference/calendar/calendar?hl=pt-br#createAllDayEvent(String,Date,Object)>)
 - [Google Sheets - Use Apps Script to Create Google Calendar Events Automatically](https://www.youtube.com/watch?v=FxxPq2wXcK4)
-- [Custom Colors](https://developers.google.com/apps-script/reference/calendar/event-color?hl=pt-br)
-- [Custom Menus](https://developers.google.com/apps-script/guides/menus?hl=pt-br)
 
 ## License
 
