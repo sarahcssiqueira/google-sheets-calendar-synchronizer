@@ -204,18 +204,18 @@ function withDocumentLock_(operation: () => void) {
  */
 function insertAndSaveId_(
   event: ManagedEvent, calendarId: string, sheet: Sheet, rowNumber: number, idColumn: number, result: SyncResult
-) {
+): RowOutcome {
   let created;
   try {
     created = Calendar!.Events.insert(event, calendarId);
   } catch (error) {
     recordIssue_(result, "failed", "Row " + rowNumber + ": insert failed. Check Calendar before retrying.",
       "Row " + rowNumber + ": insert failed. " + (error as Error).message);
-    return;
+    return "Failed";
   }
   if (!created || typeof created.id !== "string" || !created.id.trim()) {
     recordIssue_(result, "failed", "Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
-    return;
+    return "Failed";
   }
 
   result.created++;
@@ -223,10 +223,12 @@ function insertAndSaveId_(
     sheet.getRange(rowNumber, idColumn).setValue(created.id);
     // Catch deferred Sheets errors while we still know the row and Calendar ID.
     SpreadsheetApp.flush();
+    return "Created";
   } catch (error) {
     result.recovery.push("Row " + rowNumber + ": " + created.id);
     console.error("Row " + rowNumber + ": created event " + created.id +
       ", but ID write-back failed. Restore the ID before importing again. " + (error as Error).message);
+    return "Failed";
   }
 }
 
@@ -237,7 +239,7 @@ function insertAndSaveId_(
  * @preserve
  */
 function importRows_(result: SyncResult, selectedOnly = false) {
-  const { sheet, calendarId, timeZone, columns } = syncContext_(true);
+  const { sheet, calendarId, timeZone, columns, saved } = syncContext_(true);
   const selection = selectedOnly ? selectedRows_(sheet) : null;
   if (selection && !selection.size) throw new Error("Select visible event rows below the header.");
   const lastRow = sheet.getLastRow();
@@ -251,6 +253,7 @@ function importRows_(result: SyncResult, selectedOnly = false) {
     if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
   }
 
+  const status = saved?.showStatus ? statusWriter_(sheet, message => result.details.push(message)) : null;
   for (const [index, shift] of events.entries()) {
     if (shift.every(isBlankCell_)) continue;
     const rowNumber = index + 2;
@@ -278,6 +281,7 @@ function importRows_(result: SyncResult, selectedOnly = false) {
     if (errors.length || !validStart || !validEnd) {
       result.skipped++;
       result.details.push("Row " + rowNumber + ": " + errors.join(", "));
+      status?.(rowNumber, "Skipped");
       for (const message of errors) console.error("Row " + rowNumber + ": " + message);
       continue;
     }
@@ -290,12 +294,10 @@ function importRows_(result: SyncResult, selectedOnly = false) {
     };
     if (!isBlankCell_(color)) event.colorId = String(color);
 
-    if (!eventID) {
-      insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
-      continue;
-    }
-
-    updateEvent_(event, calendarId, eventID, rowNumber, result);
+    const outcome = eventID
+      ? updateEvent_(event, calendarId, eventID, rowNumber, result)
+      : insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
+    status?.(rowNumber, outcome);
   }
 }
 
@@ -306,15 +308,16 @@ function importRows_(result: SyncResult, selectedOnly = false) {
  */
 function updateEvent_(
   event: ManagedEvent, calendarId: string, eventID: string, rowNumber: number, result: SyncResult
-) {
+): RowOutcome {
   try {
     const reason = checkUpdateTarget_(calendarId, eventID);
     if (reason) {
       recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + eventID + "): skipped " + reason);
-      return;
+      return "Skipped";
     }
     Calendar!.Events.patch(event, calendarId, eventID);
     result.updated++;
+    return "Updated";
   } catch (cause) {
     const error = cause as Error & { code?: number; details?: { code?: number } };
     const message = String(error?.message || error);
@@ -327,6 +330,7 @@ function updateEvent_(
     }
     const detail = "Row " + rowNumber + " (ID " + eventID + "): " + reason;
     recordIssue_(result, "failed", detail + ". Check the ID and calendar access.", detail + " — " + message);
+    return "Failed";
   }
 }
 
@@ -417,7 +421,7 @@ function exportEvents_(result: SyncResult, range?: PanelTarget & DateRange) {
       if (JSON.stringify(readSettings_(sheet)) !== JSON.stringify(saved)) {
         throw new Error("Sync settings changed during export. Try again.");
       }
-      appendNewEvents_(sheet, columns, data, result);
+      appendNewEvents_(sheet, columns, data, result, saved?.showStatus);
     });
     result.exported = result.pending || 0;
   } catch (error) {
@@ -446,7 +450,7 @@ function literalCell_(value: string | Date) {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
  * @preserve
  */
-function appendNewEvents_(sheet: Sheet, columns: Columns, data: ExportRow[], result: SyncResult) {
+function appendNewEvents_(sheet: Sheet, columns: Columns, data: ExportRow[], result: SyncResult, showStatus = false) {
   const lastRow = Math.max(1, sheet.getLastRow());
   const existing: unknown[][] = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
   const byId = new Map<string, number[]>();
@@ -464,10 +468,12 @@ function appendNewEvents_(sheet: Sheet, columns: Columns, data: ExportRow[], res
     counts.set(id, (counts.get(id) || 0) + 1);
   }
 
+  const status = showStatus ? statusWriter_(sheet, message => result.details.push(message)) : null;
   const pending: ExportRow[] = [];
   for (const row of data) {
     const id = String(row[columns.id]);
     const matches = byId.get(id) || [];
+    if (status) for (const match of matches) status(match, "Skipped");
     if ((counts.get(id) ?? 0) > 1) {
       recordIssue_(result, "skipped", "Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
     } else if (matches.length > 1) {
@@ -500,6 +506,7 @@ function appendNewEvents_(sheet: Sheet, columns: Columns, data: ExportRow[], res
   const required = lastRow + pending.length;
   if (required > capacity) sheet.insertRowsAfter(capacity, required - capacity);
   sheet.getRange(lastRow + 1, 1, pending.length, 6).setValues(pending);
+  if (status) pending.forEach((_, i) => status(lastRow + i + 1, "Exported"));
 }
 
 /**

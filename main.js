@@ -199,19 +199,21 @@ function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result)
       "Row " + rowNumber + ": insert failed. Check Calendar before retrying.",
       "Row " + rowNumber + ": insert failed. " + error.message
     );
-    return;
+    return "Failed";
   }
   if (!created || typeof created.id !== "string" || !created.id.trim()) {
     recordIssue_(result, "failed", "Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
-    return;
+    return "Failed";
   }
   result.created++;
   try {
     sheet.getRange(rowNumber, idColumn).setValue(created.id);
     SpreadsheetApp.flush();
+    return "Created";
   } catch (error) {
     result.recovery.push("Row " + rowNumber + ": " + created.id);
     console.error("Row " + rowNumber + ": created event " + created.id + ", but ID write-back failed. Restore the ID before importing again. " + error.message);
+    return "Failed";
   }
 }
 /**
@@ -221,7 +223,7 @@ function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result)
  * @preserve
  */
 function importRows_(result, selectedOnly = false) {
-  const { sheet, calendarId, timeZone, columns } = syncContext_(true);
+  const { sheet, calendarId, timeZone, columns, saved } = syncContext_(true);
   const selection = selectedOnly ? selectedRows_(sheet) : null;
   if (selection && !selection.size) throw new Error("Select visible event rows below the header.");
   const lastRow = sheet.getLastRow();
@@ -232,6 +234,7 @@ function importRows_(result, selectedOnly = false) {
     const id = String(shift[columns.id] ?? "").trim();
     if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
   }
+  const status = saved?.showStatus ? statusWriter_(sheet, (message) => result.details.push(message)) : null;
   for (const [index, shift] of events.entries()) {
     if (shift.every(isBlankCell_)) continue;
     const rowNumber = index + 2;
@@ -258,6 +261,7 @@ function importRows_(result, selectedOnly = false) {
     if (errors.length || !validStart || !validEnd) {
       result.skipped++;
       result.details.push("Row " + rowNumber + ": " + errors.join(", "));
+      status?.(rowNumber, "Skipped");
       for (const message of errors) console.error("Row " + rowNumber + ": " + message);
       continue;
     }
@@ -268,11 +272,8 @@ function importRows_(result, selectedOnly = false) {
       end: { dateTime: endTime.toISOString(), timeZone }
     };
     if (!isBlankCell_(color)) event.colorId = String(color);
-    if (!eventID) {
-      insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
-      continue;
-    }
-    updateEvent_(event, calendarId, eventID, rowNumber, result);
+    const outcome = eventID ? updateEvent_(event, calendarId, eventID, rowNumber, result) : insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
+    status?.(rowNumber, outcome);
   }
 }
 /**
@@ -285,10 +286,11 @@ function updateEvent_(event, calendarId, eventID, rowNumber, result) {
     const reason = checkUpdateTarget_(calendarId, eventID);
     if (reason) {
       recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + eventID + "): skipped " + reason);
-      return;
+      return "Skipped";
     }
     Calendar.Events.patch(event, calendarId, eventID);
     result.updated++;
+    return "Updated";
   } catch (cause) {
     const error = cause;
     const message = String(error?.message || error);
@@ -301,6 +303,7 @@ function updateEvent_(event, calendarId, eventID, rowNumber, result) {
     }
     const detail = "Row " + rowNumber + " (ID " + eventID + "): " + reason;
     recordIssue_(result, "failed", detail + ". Check the ID and calendar access.", detail + " — " + message);
+    return "Failed";
   }
 }
 /**
@@ -384,7 +387,7 @@ function exportEvents_(result, range) {
       if (JSON.stringify(readSettings_(sheet)) !== JSON.stringify(saved)) {
         throw new Error("Sync settings changed during export. Try again.");
       }
-      appendNewEvents_(sheet, columns, data, result);
+      appendNewEvents_(sheet, columns, data, result, saved?.showStatus);
     });
     result.exported = result.pending || 0;
   } catch (error) {
@@ -410,7 +413,7 @@ function literalCell_(value) {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
  * @preserve
  */
-function appendNewEvents_(sheet, columns, data, result) {
+function appendNewEvents_(sheet, columns, data, result, showStatus = false) {
   const lastRow = Math.max(1, sheet.getLastRow());
   const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
   const byId = /* @__PURE__ */ new Map();
@@ -426,10 +429,12 @@ function appendNewEvents_(sheet, columns, data, result) {
     const id = String(row[columns.id]);
     counts.set(id, (counts.get(id) || 0) + 1);
   }
+  const status = showStatus ? statusWriter_(sheet, (message) => result.details.push(message)) : null;
   const pending = [];
   for (const row of data) {
     const id = String(row[columns.id]);
     const matches = byId.get(id) || [];
+    if (status) for (const match of matches) status(match, "Skipped");
     if ((counts.get(id) ?? 0) > 1) {
       recordIssue_(result, "skipped", "Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
     } else if (matches.length > 1) {
@@ -458,6 +463,7 @@ function appendNewEvents_(sheet, columns, data, result) {
   const required = lastRow + pending.length;
   if (required > capacity) sheet.insertRowsAfter(capacity, required - capacity);
   sheet.getRange(lastRow + 1, 1, pending.length, 6).setValues(pending);
+  if (status) pending.forEach((_, i) => status(lastRow + i + 1, "Exported"));
 }
 /**
  * Adds the synchronization menu when an editor opens the spreadsheet.
@@ -672,6 +678,47 @@ function selectedRows_(sheet) {
   return rows;
 }
 /**
+ * Records historical outcomes in a dedicated column. Leaves manual edits and formulas alone.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#insertColumnAfter(Integer)
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range#getFormula()
+ * @preserve
+ */
+function statusWriter_(sheet, warn = (message) => console.error(message)) {
+  const label = "Last sync outcome (UTC)";
+  const note = "Calendar sync history. Shows the last operation, not live Calendar state.";
+  let column = 0;
+  function findColumn() {
+    const last = Math.max(6, sheet.getLastColumn());
+    if (last > 6) {
+      const headers = sheet.getRange(1, 7, 1, last - 6);
+      const notes = headers.getNotes()[0];
+      const index = headers.getValues()[0].findIndex((v, i) => v === label && notes[i] === note);
+      if (index !== -1) return index + 7;
+    }
+    sheet.insertColumnAfter(last);
+    sheet.getRange(1, last + 1).setValue(label).setNote(note);
+    return last + 1;
+  }
+  return (row, outcome) => {
+    if (column < 0) return;
+    try {
+      if (!column) column = findColumn();
+      const cell = sheet.getRange(row, column);
+      const current = cell.getValue();
+      const previous = /^(Created|Updated|Skipped|Failed|Exported) · \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+      if (cell.getFormula() || cell.isPartOfMerge() || current !== "" && !previous.test(String(current))) {
+        warn("Row " + row + ": occupied sync history cell left unchanged.");
+        return;
+      }
+      cell.setValue(outcome + " · " + (/* @__PURE__ */ new Date()).toISOString());
+    } catch (error) {
+      column = -1;
+      console.error(error);
+      warn("Sync history unavailable from row " + row + ". Check column permissions.");
+    }
+  };
+}
+/**
  * Open the embedded settings form without adding files to the bound script.
  * @see https://developers.google.com/apps-script/guides/dialogs
  * @preserve
@@ -716,6 +763,8 @@ function showSyncSettings() {
     <p id="access"></p>
     <label for="zone">Time zone</label>
     <input id="zone" required placeholder="America/Sao_Paulo">
+    <label><input id="status" type="checkbox">Show last sync per row</label>
+    <p>Records the last outcome and time in a separate column. This history does not track live changes.</p>
     <h2>Calendar to sheet</h2>
     <label for="preset">Date range</label>
     <select id="preset">
@@ -762,7 +811,7 @@ function showSyncSettings() {
   function updateAccess() {
     const target = panel.calendars.find(c => c.id === el('calendar').value);
     const savedTarget = target && target.id === panel.calendarId &&
-      el('zone').value === panel.timeZone;
+      el('zone').value === panel.timeZone && el('status').checked === panel.showStatus;
     el('export').disabled = !savedTarget;
     el('save').disabled = !target || !!panel.invalid;
     if (panel.invalid) {
@@ -789,6 +838,7 @@ function showSyncSettings() {
     }
     picker.value = data.calendarId;
     el('zone').value = data.timeZone;
+    el('status').checked = data.showStatus;
     el('reset').disabled = !data.saved;
     el('preset').value = '';
     setDates(data);
@@ -829,7 +879,7 @@ function showSyncSettings() {
       render(data);
       notify('Settings saved for this tab.');
     }).saveSyncPanel({ ...identity(), ...dates(), calendarId: el('calendar').value,
-      timeZone: el('zone').value, showStatus: false });
+      timeZone: el('zone').value, showStatus: el('status').checked });
   };
   el('export').onclick = () => {
     if (!el('export').disabled && valid()) {

@@ -799,6 +799,19 @@ test("date presets use the selected zone, Monday weeks and calendar month bounda
   assert.deepEqual(preset("30", "America/Sao_Paulo"), ["2023-12-31", "2024-01-29"]);
 });
 
+test("history records mixed results for the correct rows and stays off by default", () => {
+  const { context, run, Events } = panelFixture([row, ["", ...row.slice(1)], ["", "Bad"], ["bad", ...row.slice(1)]]);
+  const outcomes = [];
+  context.statusWriter_ = () => (n, status) => outcomes.push([n, status]);
+  Events.patch = (_, __, id) => { if (id === "bad") throw Error("denied"); };
+  const panel = context.saveSyncPanel({ ...context.getSyncPanel(), showStatus: true });
+  run(importLabel);
+  assert.deepEqual(outcomes, [[2,"Updated"],[3,"Created"],[4,"Skipped"],[5,"Failed"]]);
+  context.saveSyncPanel({ ...panel, showStatus: false });
+  run(importLabel);
+  assert.equal(outcomes.length, 4);
+});
+
 test("the installed script serves the complete sidebar without a second Apps Script file", () => {
   const { context } = setup();
   const expected = readFileSync(require.resolve("../src/sidebar.html"), "utf8").replaceAll("\r\n", "\n");

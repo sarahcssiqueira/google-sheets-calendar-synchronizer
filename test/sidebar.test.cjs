@@ -75,10 +75,12 @@ test("presets only export on confirmation and report stale tabs", () => {
 test("switching a target disables export until saved and refreshes the revision", () => {
   const { controls: ui, calls } = sidebar();
   ui.calendar.value = "two";
+  ui.status.checked = true;
   ui.panel.oninput({ target: ui.calendar });
   assert.equal(ui.export.disabled, true);
   ui.panel.onsubmit({ preventDefault() {} });
   assert.equal(calls[0][1].calendarId, "two");
+  assert.equal(calls[0][1].showStatus, true);
   assert.equal(ui.export.disabled, false);
   ui.export.onclick();
   assert.equal(calls[1][1].revision, "new");
