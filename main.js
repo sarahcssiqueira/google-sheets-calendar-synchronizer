@@ -463,7 +463,7 @@ function appendNewEvents_(sheet, columns, data, result) {
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
-  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addItem("Sync settings", "showSyncSettings").addSeparator().addSubMenu(
+  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addItem("Sync settings", "showSyncSettings").addItem("Create event template", "createSyncTemplate").addSeparator().addSubMenu(
     ui.createMenu("About").addItem("Documentation", "showDocumentation")
   ).addToUi();
 }
@@ -600,6 +600,47 @@ function assertCalendarAccess_(id, write) {
   if (write && entry.accessRole === "reader") {
     throw new Error("This calendar is read-only. Import requires edit access.");
   }
+}
+/**
+ * Creates a new tab using the configured A–F layout without modifying existing tabs.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet#insertSheet(String)
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/data-validation-builder
+ * @preserve
+ */
+function createSyncTemplate() {
+  const columns = SYNC_CONFIG.columns;
+  validateColumns_(columns);
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  const names = new Set(book.getSheets().map((sheet2) => sheet2.getName().toLowerCase()));
+  let name = "Events";
+  for (let n = 2; names.has(name.toLowerCase()); n++) name = "Events " + n;
+  const sheet = book.insertSheet(name);
+  const labels = {
+    id: "Event ID",
+    title: "Title",
+    start: "Start",
+    end: "End",
+    description: "Description",
+    color: "Color"
+  };
+  const headers = [];
+  for (const field of Object.keys(labels)) headers[columns[field]] = labels[field];
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, columns.id + 1).setNote(
+    "Calendar assigns event IDs. Leave blank for new events. Clearing an existing ID can create a duplicate."
+  );
+  const cells = (column) => sheet.getRange(2, column + 1, sheet.getMaxRows() - 1, 1);
+  cells(columns.id).setNumberFormat("@");
+  for (const column of [columns.start, columns.end]) {
+    cells(column).setNumberFormat("yyyy-mm-dd hh:mm");
+    sheet.setColumnWidth(column + 1, 155);
+  }
+  const colors = Array.from({ length: 11 }, (_, i) => String(i + 1));
+  cells(columns.color).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(colors, true).setAllowInvalid(false).build()
+  );
+  book.toast("Open Sync settings to choose a calendar for " + name + ".");
 }
 /**
  * Open the embedded settings form without adding files to the bound script.

@@ -22,8 +22,9 @@ tab. Changes and deletions do not propagate automatically.
    standard Google Cloud project, also enable **Google Calendar API** in that project.
    The default project handles this automatically. See Google's
    [advanced services guide](https://developers.google.com/apps-script/guides/services/advanced).
-5. Reload the spreadsheet. On a blank tab, enter the headers below and format
-   C and D as date times. Choose **Sync Data with Calendar → Sync settings**.
+5. Reload the spreadsheet. Under **Sync Data with Calendar**, choose
+   **Create event template**. The script creates a fresh tab with headers,
+   date and ID formats and a color dropdown. Existing tabs stay intact.
    Review the [authorization request](https://developers.google.com/apps-script/guides/services/authorization)
    for spreadsheet and calendar access. Use the intended account. If authorization
    interrupts the run, check the sheet and calendar before repeating it.
