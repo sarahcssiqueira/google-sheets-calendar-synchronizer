@@ -3,7 +3,25 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 
-const source = readFileSync(require.resolve("../main.js"), "utf8");
+// Reuse every fixture for the release artifact while keeping node --test offline.
+const script = process.env.npm_lifecycle_event === "test:build" ? "../dist/main.js" : "../main.js";
+const source = readFileSync(require.resolve(script), "utf8");
+
+test("Apps Script can discover entry points and access editable settings without a module loader", () => {
+  const context = vm.createContext({});
+  vm.runInContext(source, context, { filename: script });
+  for (const name of [
+    "onOpen", "createorUpdateEvents", "importFromSheetMenu",
+    "exportCalendarEventsToSheet", "showDocumentation", "closeDialog",
+  ]) {
+    assert.equal(typeof context[name], "function", name);
+    assert.equal(context[name].length, 0, name);
+  }
+  const config = vm.runInContext("SYNC_CONFIG", context);
+  config.sheetName = "Test";
+  assert.equal(vm.runInContext("SYNC_CONFIG.sheetName", context), "Test");
+});
+
 const calendarId = "test@example.com";
 const start = new Date("2023-06-01T12:00:00Z");
 const end = new Date("2023-06-01T13:00:00Z");
@@ -140,7 +158,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
       error(...args) { calls.push(["error", ...args]); },
     },
   });
-  vm.runInContext(source, context, { filename: "main.js" });
+  vm.runInContext(source, context, { filename: script });
   Object.assign(vm.runInContext("SYNC_CONFIG", context), {
     calendarId, sheetName: "Events", timeZone: "America/Sao_Paulo",
     startDate: "2023-01-01", endDate: "2024-01-01",
