@@ -62,3 +62,21 @@ test("templates follow the configured column order and never reuse existing tabs
   assert.deepEqual(sheets[2].validation, [1, ...Array.from({ length: 11 }, (_, i) => String(i + 1))]);
   assert.match(messages[1], /Sync settings/);
 });
+
+test("selection clips whole columns, deduplicates overlaps and excludes hidden rows and the header", () => {
+  const context = setup();
+  const ranges = [[1, 4], [3, 10000]];
+  const sheet = {
+    getLastRow: () => 6,
+    getActiveRangeList: () => ({
+      getRanges: () => ranges.map(([a, b]) => ({ getRow: () => a, getLastRow: () => b })),
+    }),
+    isRowHiddenByUser: row => row === 3,
+    isRowHiddenByFilter: row => row === 5,
+  };
+  assert.deepEqual([...context.selectedRows_(sheet)], [2, 4, 6]);
+  ranges.splice(0, 2, [1, 1]);
+  assert.equal(context.selectedRows_(sheet).size, 0);
+  sheet.getActiveRangeList = () => null;
+  assert.equal(context.selectedRows_(sheet).size, 0);
+});

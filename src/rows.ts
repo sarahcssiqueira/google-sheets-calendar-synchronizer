@@ -34,3 +34,22 @@ function createSyncTemplate(): void {
   );
   book.toast("Open Sync settings to choose a calendar for " + name + ".");
 }
+
+/**
+ * Collects distinct selected rows below the header, excluding hidden and filtered rows.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#getActiveRangeList()
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#isRowHiddenByFilter(Integer)
+ * @preserve
+ */
+function selectedRows_(sheet: Sheet): Set<number> {
+  const rows = new Set<number>();
+  const last = sheet.getLastRow();
+  for (const range of sheet.getActiveRangeList()?.getRanges() ?? []) {
+    const end = Math.min(last, range.getLastRow());
+    for (let row = Math.max(2, range.getRow()); row <= end; row++) rows.add(row);
+  }
+  for (const row of rows) {
+    if (sheet.isRowHiddenByUser(row) || sheet.isRowHiddenByFilter(row)) rows.delete(row);
+  }
+  return rows;
+}

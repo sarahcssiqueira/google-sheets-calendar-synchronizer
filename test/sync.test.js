@@ -720,6 +720,22 @@ test("deferred ID save failures keep the recovery ID visible after releasing the
   assert.ok(calls.some(([op, detail]) => op === "error" && /created1.*flush error/.test(detail)));
 });
 
+const selectedLabel = "Import selected rows to Calendar";
+
+test("selected import checks IDs outside the selection and never falls back to all rows", () => {
+  const rows = [row, [...row], ["", ...row.slice(1)], ["", ...row.slice(1)]];
+  const { run, sheet, calls } = setup(rows);
+  const selection = { getRow: () => 3, getLastRow: () => 5 };
+  sheet.getActiveRangeList = () => ({ getRanges: () => [selection, selection] });
+  sheet.isRowHiddenByFilter = n => n === 5;
+  sheet.isRowHiddenByUser = () => false;
+  assert.match(run(selectedLabel), /Row 3: duplicate id/);
+  assert.equal(rows[2][0], "created1");
+  sheet.getActiveRangeList = () => null;
+  assert.match(run(selectedLabel), /Select visible/);
+  assert.deepEqual(calls.filter(([action]) => ["save", "patch"].includes(action)), [["save", 4, 1, "created1"]]);
+});
+
 function panelFixture(rows = []) {
   const fixture = setup(rows, []);
   const { context } = fixture;

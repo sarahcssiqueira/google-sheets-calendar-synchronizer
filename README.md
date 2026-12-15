@@ -112,6 +112,15 @@ location and other unmanaged fields out of the request.
 A failed lookup or update keeps the ID intact. The script never recreates a missing
 event from a populated ID. **Clearing an ID can create a duplicate.**
 
+### Import selected rows to Calendar
+
+Select any cells in the event rows and use **Import selected rows to Calendar**.
+Overlapping selections count once. The header, manually hidden rows and rows
+hidden by ordinary filters are excluded. **Exit filter views before importing**
+because [Apps Script cannot detect rows hidden by a filter view](https://developers.google.com/apps-script/reference/spreadsheet/sheet#isRowHiddenByFilter(Integer)).
+Duplicate IDs are checked across the whole tab. An empty selection never
+triggers a full import.
+
 ### Read the result
 
 Each run shows one summary. Import counts created and updated events. Export
