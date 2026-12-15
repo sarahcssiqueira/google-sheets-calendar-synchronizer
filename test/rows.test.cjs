@@ -80,3 +80,47 @@ test("selection clips whole columns, deduplicates overlaps and excludes hidden r
   sheet.getActiveRangeList = () => null;
   assert.equal(context.selectedRows_(sheet).size, 0);
 });
+
+test("history follows sorted rows, leaves G intact and preserves user data in the managed column", () => {
+  const context = setup();
+  const values = ["", "", "", ""];
+  let note = "";
+  const warnings = [];
+  const warn = m => warnings.push(m);
+  const sheet = {
+    getLastColumn: () => values[0] ? 8 : 7,
+    insertColumnAfter(column) { assert.equal(column, 7); },
+    getRange(row, col, height) {
+      if (height) return {
+        getNotes: () => [["", note]], getValues: () => [["My notes", values[0]]],
+      };
+      assert.equal(col, 8);
+      return {
+        getValue: () => values[row - 1],
+        setValue(value) { values[row - 1] = value; return this; },
+        setNote(value) { note = value; },
+        getFormula: () => row === 4 ? '=""' : "",
+        isPartOfMerge: () => false,
+      };
+    },
+  };
+  const write = context.statusWriter_(sheet, warn);
+  write(2, "Created");
+  write(3, "Failed");
+  assert.match(values[1], /^Created · .*Z$/);
+  [values[1], values[2]] = [values[2], values[1]];
+  const next = context.statusWriter_(sheet, warn);
+  next(3, "Updated");
+  assert.match(values[1], /^Failed/);
+  assert.match(values[2], /^Updated/);
+  values[1] = "user edit";
+  next(2, "Skipped");
+  next(4, "Skipped");
+  assert.equal(values[1], "user edit");
+  assert.equal(values[3], "");
+  assert.equal(warnings.length, 2);
+  const blocked = context.statusWriter_({ getLastColumn() { throw Error("protected"); } }, warn);
+  blocked(2, "Created");
+  blocked(3, "Created");
+  assert.equal(warnings.length, 3);
+});

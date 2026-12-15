@@ -41,3 +41,18 @@ callbacks. Keep the existing release until this check passes.
    errors in the build issue. Merge the migration only if the baseline,
    artifact and live checks pass. Otherwise retain the current source and
    report the failing step without including private IDs or calendar data.
+
+## Phase 2 smoke checks
+
+1. Create two templates in the disposable spreadsheet. Verify the old tabs
+   are intact and connect one template to the private calendar before adding data.
+2. Rename the configured tab, reopen the sidebar and verify that the calendar
+   is unchanged. Switch tabs while the sidebar is open and confirm that saving
+   stale settings is rejected.
+3. With a second editor who can only read the test calendar, confirm that the
+   saved settings are shared and that export works while import is blocked.
+4. Add notes in G and enable row history. Select two timed rows and hide one
+   with an ordinary filter. Import the selection and check that only the
+   visible row gets an ID and a status, leaving G intact.
+5. Export one day from the sidebar and check both date boundaries in Calendar.
+   Reopen settings and confirm that the saved defaults are unchanged.

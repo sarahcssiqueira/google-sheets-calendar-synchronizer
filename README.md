@@ -37,7 +37,8 @@ tab. Changes and deletions do not propagate automatically.
 
 ### Shared tab settings
 
-All editors share the saved calendar ID, export window, and time zone for a tab. The script uses [document properties](https://developers.google.com/apps-script/reference/properties/properties-service)
+All editors share the saved calendar ID, export window, time zone and status
+option for a tab. The script uses [document properties](https://developers.google.com/apps-script/reference/properties/properties-service)
 keyed by tab ID, so renaming a configured tab preserves its settings. Each
 editor needs their own Calendar access. Readers can export to the sheet.
 Calendar imports require writer or owner access. Reopen the sidebar after
@@ -65,7 +66,8 @@ Saved sidebar settings take precedence. The column mapping remains global.
 | `columns` | Keep the default mapping below or assign each index 0–5 exactly once. |
 
 **Import Data from Sheet to Calendar** processes all populated rows below the
-header, including hidden rows and events outside the export window.
+header, including hidden rows and events outside the export window. Only the
+optional status feature writes outside A–F.
 
 ### Sheet layout
 
@@ -120,6 +122,13 @@ hidden by ordinary filters are excluded. **Exit filter views before importing**
 because [Apps Script cannot detect rows hidden by a filter view](https://developers.google.com/apps-script/reference/spreadsheet/sheet#isRowHiddenByFilter(Integer)).
 Duplicate IDs are checked across the whole tab. An empty selection never
 triggers a full import.
+
+### Optional row history
+
+Enable **Show last sync per row** in **Sync settings**. The script adds a
+column after the last used column, beyond A–F, for each row's most recent
+outcome and UTC timestamp. Include this column when sorting. The history
+does not track live edits. Disabling the option leaves previous entries intact.
 
 ### Read the result
 

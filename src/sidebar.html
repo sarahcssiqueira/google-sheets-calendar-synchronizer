@@ -37,6 +37,8 @@
     <p id="access"></p>
     <label for="zone">Time zone</label>
     <input id="zone" required placeholder="America/Sao_Paulo">
+    <label><input id="status" type="checkbox">Show last sync per row</label>
+    <p>Records the last outcome and time in a separate column. This history does not track live changes.</p>
     <h2>Calendar to sheet</h2>
     <label for="preset">Date range</label>
     <select id="preset">
@@ -83,7 +85,7 @@
   function updateAccess() {
     const target = panel.calendars.find(c => c.id === el('calendar').value);
     const savedTarget = target && target.id === panel.calendarId &&
-      el('zone').value === panel.timeZone;
+      el('zone').value === panel.timeZone && el('status').checked === panel.showStatus;
     el('export').disabled = !savedTarget;
     el('save').disabled = !target || !!panel.invalid;
     if (panel.invalid) {
@@ -110,6 +112,7 @@
     }
     picker.value = data.calendarId;
     el('zone').value = data.timeZone;
+    el('status').checked = data.showStatus;
     el('reset').disabled = !data.saved;
     el('preset').value = '';
     setDates(data);
@@ -150,7 +153,7 @@
       render(data);
       notify('Settings saved for this tab.');
     }).saveSyncPanel({ ...identity(), ...dates(), calendarId: el('calendar').value,
-      timeZone: el('zone').value, showStatus: false });
+      timeZone: el('zone').value, showStatus: el('status').checked });
   };
   el('export').onclick = () => {
     if (!el('export').disabled && valid()) {

@@ -53,3 +53,47 @@ function selectedRows_(sheet: Sheet): Set<number> {
   }
   return rows;
 }
+
+type RowOutcome = "Created" | "Updated" | "Skipped" | "Failed" | "Exported";
+
+/**
+ * Records historical outcomes in a dedicated column. Leaves manual edits and formulas alone.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#insertColumnAfter(Integer)
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range#getFormula()
+ * @preserve
+ */
+function statusWriter_(sheet: Sheet, warn: (message: string) => void = message => console.error(message)) {
+  const label = "Last sync outcome (UTC)";
+  const note = "Calendar sync history. Shows the last operation, not live Calendar state.";
+  let column = 0;
+  function findColumn() {
+    const last = Math.max(6, sheet.getLastColumn());
+    if (last > 6) {
+      const headers = sheet.getRange(1, 7, 1, last - 6);
+      const notes = headers.getNotes()[0];
+      const index = headers.getValues()[0].findIndex((v, i) => v === label && notes[i] === note);
+      if (index !== -1) return index + 7;
+    }
+    sheet.insertColumnAfter(last);
+    sheet.getRange(1, last + 1).setValue(label).setNote(note);
+    return last + 1;
+  }
+  return (row: number, outcome: RowOutcome) => {
+    if (column < 0) return;
+    try {
+      if (!column) column = findColumn();
+      const cell = sheet.getRange(row, column);
+      const current = cell.getValue();
+      const previous = /^(Created|Updated|Skipped|Failed|Exported) · \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+      if (cell.getFormula() || cell.isPartOfMerge() || (current !== "" && !previous.test(String(current)))) {
+        warn("Row " + row + ": occupied sync history cell left unchanged.");
+        return;
+      }
+      cell.setValue(outcome + " · " + new Date().toISOString());
+    } catch (error) {
+      column = -1;
+      console.error(error);
+      warn("Sync history unavailable from row " + row + ". Check column permissions.");
+    }
+  };
+}
