@@ -146,6 +146,10 @@ The tests run offline without Google credentials or package installation. They l
 menu. In-memory Google services simulate calendar events and sheet columns A–F.
 Only copy `main.js` into Apps Script.
 
+For development, edit [src/main.ts](src/main.ts) and follow the
+[TypeScript workflow](docs/typescript.md) to regenerate `main.js`.
+Run the [build and compatibility checks](docs/build.md) before merging.
+
 ## Branch naming
 
 Use `code/issue-number-short-description` in lowercase with hyphens between words.
