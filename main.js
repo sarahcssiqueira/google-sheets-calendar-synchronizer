@@ -59,13 +59,65 @@ function isValidDate_(value) {
   return value instanceof Date && Number.isFinite(value.getTime());
 }
 
+/** Display one result after the operation has flushed writes and released its lock. */
+function runSync_(operation, sync) {
+  const result = {
+    created: 0, updated: 0, exported: 0, skipped: 0, failed: 0,
+    recovery: [], details: [],
+  };
+  try {
+    sync(result);
+  } catch (error) {
+    console.error(error.stack || String(error));
+    result.stopped = error.message || String(error);
+  }
+  SpreadsheetApp.getUi().alert(syncMessage_(operation, result));
+}
+
+function syncMessage_(operation, result) {
+  const { created, updated, exported, skipped, failed, recovery, details, stopped } = result;
+  const completed = created + updated + exported;
+  let status = "Complete";
+  if (stopped) status = "Stopped";
+  else if (failed || recovery.length) status = completed ? "Partial failure" : "Failed";
+  else if (details.length) status = "Review skipped items";
+  else if (!completed && !skipped) status = "Nothing to process";
+
+  const lines = [
+    operation + " — " + status,
+    operation === "Import" ? "Created: " + created + " | Updated: " + updated : "Exported: " + exported,
+    "Skipped: " + skipped + " | Failed: " + failed,
+  ];
+  if (stopped) lines.push(stopped);
+  if (recovery.length) {
+    lines.push("ID saves failed: " + recovery.length + ". Restore these IDs before importing again.");
+  }
+  const messages = recovery.concat(details);
+  lines.push(...messages.slice(0, 10));
+  if (messages.length > 10) {
+    lines.push((messages.length - 10) + " more. See Apps Script execution logs for all details.");
+  }
+  return lines.join("\n");
+}
+
+/** Keep menus loaded before the callback rename working until the next reload. */
+function importFromSheetMenu() {
+  createorUpdateEvents();
+}
+
+function recordIssue_(result, outcome, message, diagnostic = message) {
+  result[outcome]++;
+  result.details.push(message);
+  console.error(diagnostic);
+}
+
 /**
  * Creates or updates events in the configured calendar from spreadsheet rows.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
  * @see https://developers.google.com/calendar/api/v3/reference/events/patch
  */
 function createorUpdateEvents() {
-  withDocumentLock_(importRows_);
+  runSync_("Import", result => withDocumentLock_(() => importRows_(result)));
 }
 
 function withDocumentLock_(operation) {
@@ -84,30 +136,33 @@ function withDocumentLock_(operation) {
   }
 }
 
-function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn) {
+function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result) {
   let created;
   try {
     created = Calendar.Events.insert(event, calendarId);
   } catch (error) {
-    console.error("Row " + rowNumber + ": insert failed. " + error.message);
+    recordIssue_(result, "failed", "Row " + rowNumber + ": insert failed. Check Calendar before retrying.",
+      "Row " + rowNumber + ": insert failed. " + error.message);
     return;
   }
   if (!created || typeof created.id !== "string" || !created.id.trim()) {
-    console.error("Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
+    recordIssue_(result, "failed", "Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
     return;
   }
 
+  result.created++;
   try {
     sheet.getRange(rowNumber, idColumn).setValue(created.id);
     // Catch deferred Sheets errors while we still know the row and Calendar ID.
     SpreadsheetApp.flush();
   } catch (error) {
+    result.recovery.push("Row " + rowNumber + ": " + created.id);
     console.error("Row " + rowNumber + ": created event " + created.id +
       ", but ID write-back failed. Restore the ID before importing again. " + error.message);
   }
 }
 
-function importRows_() {
+function importRows_(result) {
   const { sheet, calendarId, timeZone, columns } = syncContext_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
@@ -142,6 +197,8 @@ function importRows_() {
       errors.push("color must be an ID from 1 to 11");
     }
     if (errors.length) {
+      result.skipped++;
+      result.details.push("Row " + rowNumber + ": " + errors.join(", "));
       for (const message of errors) console.error("Row " + rowNumber + ": " + message);
       continue;
     }
@@ -155,23 +212,24 @@ function importRows_() {
     if (!isBlankCell_(color)) event.colorId = String(color);
 
     if (!eventID) {
-      insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1);
+      insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
       continue;
     }
 
-    updateEvent_(event, calendarId, eventID, rowNumber);
+    updateEvent_(event, calendarId, eventID, rowNumber, result);
   }
 }
 
 /** Keep the original ID for reconciliation if an update fails. */
-function updateEvent_(event, calendarId, eventID, rowNumber) {
+function updateEvent_(event, calendarId, eventID, rowNumber, result) {
   try {
     const reason = checkUpdateTarget_(calendarId, eventID);
     if (reason) {
-      console.error("Row " + rowNumber + " (ID " + eventID + "): skipped " + reason);
+      recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + eventID + "): skipped " + reason);
       return;
     }
     Calendar.Events.patch(event, calendarId, eventID);
+    result.updated++;
   } catch (error) {
     const message = String(error?.message || error);
     const code = Number(error?.details?.code || error?.code);
@@ -181,7 +239,8 @@ function updateEvent_(event, calendarId, eventID, rowNumber) {
     } else if (code === 401 || code === 403 || /forbidden|permission|access denied|unauthorized/i.test(message)) {
       reason = "access denied";
     }
-    console.error("Row " + rowNumber + " (ID " + eventID + "): " + reason + " — " + message);
+    const detail = "Row " + rowNumber + " (ID " + eventID + "): " + reason;
+    recordIssue_(result, "failed", detail + ". Check the ID and calendar access.", detail + " — " + message);
   }
 }
 
@@ -212,6 +271,10 @@ function checkUpdateTarget_(calendarId, id) {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
  */
 function exportCalendarEventsToSheet() {
+  runSync_("Export", exportEvents_);
+}
+
+function exportEvents_(result) {
   const { sheet, calendarId, columns, from, to } = syncContext_();
   const query = {
     timeMin: from.toISOString(),
@@ -225,7 +288,10 @@ function exportCalendarEventsToSheet() {
     for (const event of page.items || []) {
       const reason = unsupportedReason_(event);
       if (reason) {
-        console.log("Skipping " + reason + " (ID " + event.id + ")");
+        const message = "Skipping " + reason + " (ID " + event.id + ")";
+        result.skipped++;
+        result.details.push(message);
+        console.log(message);
         continue;
       }
       if (!event.id) throw new Error("Calendar returned an event without an ID.");
@@ -244,7 +310,19 @@ function exportCalendarEventsToSheet() {
   // Wait for every page so a failed request cannot leave a partial export.
   if (!data.length) return;
   // Read the latest sheet rows and append under the same lock used by imports.
-  withDocumentLock_(() => appendNewEvents_(sheet, columns, data));
+  try {
+    withDocumentLock_(() => appendNewEvents_(sheet, columns, data, result));
+    result.exported = result.pending || 0;
+  } catch (error) {
+    // A spreadsheet error can surface during flush, after setValues returned.
+    if (result.pending) {
+      result.failed = result.pending;
+      const message = "Could not confirm " + result.pending + " appended rows. Check the sheet before retrying.";
+      result.details.unshift(message);
+      console.error(message);
+    }
+    throw error;
+  }
 }
 
 /** Quote formula-like text only at the Sheets write boundary. */
@@ -252,7 +330,7 @@ function literalCell_(value) {
   return typeof value === "string" && /^[=']/.test(value) ? "'" + value : value;
 }
 
-function appendNewEvents_(sheet, columns, data) {
+function appendNewEvents_(sheet, columns, data, result) {
   const lastRow = Math.max(1, sheet.getLastRow());
   const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
   const byId = new Map();
@@ -274,9 +352,9 @@ function appendNewEvents_(sheet, columns, data) {
     const id = row[columns.id];
     const matches = byId.get(id) || [];
     if (counts.get(id) > 1) {
-      console.error("Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
+      recordIssue_(result, "skipped", "Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
     } else if (matches.length > 1) {
-      console.error("Rows " + matches.join(", ") + ": duplicate ID " + id + ". Resolve duplicate rows.");
+      recordIssue_(result, "skipped", "Rows " + matches.join(", ") + ": duplicate ID " + id + ". Resolve duplicate rows.");
     } else if (matches.length === 1) {
       const rowNumber = matches[0];
       const current = existing[rowNumber - 2];
@@ -289,8 +367,10 @@ function appendNewEvents_(sheet, columns, data) {
           : String(value) !== String(expected);
       });
       if (differences.length) {
-        console.error("Row " + rowNumber + " (ID " + id + "): compare " +
+        recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + id + "): compare " +
           differences.join(", ") + " with Calendar before importing.");
+      } else {
+        result.skipped++;
       }
     } else {
       pending.push(row.map(literalCell_));
@@ -298,6 +378,7 @@ function appendNewEvents_(sheet, columns, data) {
   }
 
   if (!pending.length) return;
+  result.pending = pending.length;
   const capacity = sheet.getMaxRows();
   const required = lastRow + pending.length;
   if (required > capacity) sheet.insertRowsAfter(capacity, required - capacity);
