@@ -220,8 +220,10 @@ function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result)
  * @see https://developers.google.com/calendar/api/v3/reference/events
  * @preserve
  */
-function importRows_(result) {
+function importRows_(result, selectedOnly = false) {
   const { sheet, calendarId, timeZone, columns } = syncContext_(true);
+  const selection = selectedOnly ? selectedRows_(sheet) : null;
+  if (selection && !selection.size) throw new Error("Select visible event rows below the header.");
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   const events = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
@@ -233,6 +235,7 @@ function importRows_(result) {
   for (const [index, shift] of events.entries()) {
     if (shift.every(isBlankCell_)) continue;
     const rowNumber = index + 2;
+    if (selection && !selection.has(rowNumber)) continue;
     const eventID = String(shift[columns.id] ?? "");
     const title = shift[columns.title];
     const startTime = shift[columns.start];
@@ -463,7 +466,7 @@ function appendNewEvents_(sheet, columns, data, result) {
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
-  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addItem("Sync settings", "showSyncSettings").addItem("Create event template", "createSyncTemplate").addSeparator().addSubMenu(
+  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addItem("Import selected rows to Calendar", "importSelectedRows").addSeparator().addItem("Sync settings", "showSyncSettings").addItem("Create event template", "createSyncTemplate").addSeparator().addSubMenu(
     ui.createMenu("About").addItem("Documentation", "showDocumentation")
   ).addToUi();
 }
@@ -486,6 +489,14 @@ function showDocumentation() {
  */
 function closeDialog() {
   google.script.host.close();
+}
+/**
+ * Import only selected visible rows, retaining duplicate checks across the tab.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range-list
+ * @preserve
+ */
+function importSelectedRows() {
+  runSync_("Import", (result) => withDocumentLock_(() => importRows_(result, true)));
 }
 class InvalidSettingsError extends Error {
 }
@@ -641,6 +652,24 @@ function createSyncTemplate() {
     SpreadsheetApp.newDataValidation().requireValueInList(colors, true).setAllowInvalid(false).build()
   );
   book.toast("Open Sync settings to choose a calendar for " + name + ".");
+}
+/**
+ * Collects distinct selected rows below the header, excluding hidden and filtered rows.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#getActiveRangeList()
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#isRowHiddenByFilter(Integer)
+ * @preserve
+ */
+function selectedRows_(sheet) {
+  const rows = /* @__PURE__ */ new Set();
+  const last = sheet.getLastRow();
+  for (const range of sheet.getActiveRangeList()?.getRanges() ?? []) {
+    const end = Math.min(last, range.getLastRow());
+    for (let row = Math.max(2, range.getRow()); row <= end; row++) rows.add(row);
+  }
+  for (const row of rows) {
+    if (sheet.isRowHiddenByUser(row) || sheet.isRowHiddenByFilter(row)) rows.delete(row);
+  }
+  return rows;
 }
 /**
  * Open the embedded settings form without adding files to the bound script.

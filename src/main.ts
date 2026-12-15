@@ -236,8 +236,10 @@ function insertAndSaveId_(
  * @see https://developers.google.com/calendar/api/v3/reference/events
  * @preserve
  */
-function importRows_(result: SyncResult) {
+function importRows_(result: SyncResult, selectedOnly = false) {
   const { sheet, calendarId, timeZone, columns } = syncContext_(true);
+  const selection = selectedOnly ? selectedRows_(sheet) : null;
+  if (selection && !selection.size) throw new Error("Select visible event rows below the header.");
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   const events: unknown[][] = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
@@ -252,6 +254,7 @@ function importRows_(result: SyncResult) {
   for (const [index, shift] of events.entries()) {
     if (shift.every(isBlankCell_)) continue;
     const rowNumber = index + 2;
+    if (selection && !selection.has(rowNumber)) continue;
     const eventID = String(shift[columns.id] ?? "");
     const title = shift[columns.title];
     const startTime = shift[columns.start];
@@ -509,6 +512,7 @@ function onOpen() {
   ui.createMenu("Sync Data with Calendar")
     .addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet")
     .addItem("Import Data from Sheet to Calendar", "createorUpdateEvents")
+    .addItem("Import selected rows to Calendar", "importSelectedRows")
     .addSeparator()
     .addItem("Sync settings", "showSyncSettings")
     .addItem("Create event template", "createSyncTemplate")
@@ -539,4 +543,13 @@ function showDocumentation() {
  */
 function closeDialog() {
   google.script.host.close();
+}
+
+/**
+ * Import only selected visible rows, retaining duplicate checks across the tab.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range-list
+ * @preserve
+ */
+function importSelectedRows() {
+  runSync_("Import", result => withDocumentLock_(() => importRows_(result, true)));
 }
