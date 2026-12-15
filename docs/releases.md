@@ -9,9 +9,8 @@ spreadsheet or publishes to npm.
 - Use [Semantic Versioning](https://semver.org/). During 0.x development,
   increment the minor version for new functionality or breaking changes and
   the patch version for compatible fixes. Explain breaking changes and upgrades.
-- Use `MAJOR.MINOR.PATCH` in package.json. Number previews from 1 with
-  `-alpha.N`, `-beta.N` or `-rc.N`. Prefix the corresponding Git tag with
-  `v`. Preview tags create GitHub prereleases and never become Latest.
+- Use `vMAJOR.MINOR.PATCH` as the Git tag. Number previews from 1 with
+  `-alpha.N`, `-beta.N` or `-rc.N`. Preview tags create GitHub prereleases and never become Latest.
 
 ### Automatic changelog
 
@@ -33,50 +32,27 @@ keeps the history. There is no manual changelog file to update or commit.
 Include upgrade steps and limitations in the README. The download and
 installation links above each generated changelog point to the tagged version.
 
-## Prepare a version in a separate PR
+## Publish from master
 
-The project can build and run CI without a package version. Publication
-requires a version in package.json matching the tag. When ready, choose a
-version, set `VERSION` to that number without the leading `v`, and start
-from an updated master.
-
-```sh
-git switch master
-git pull --ff-only
-git switch -c "release/${VERSION:?Set VERSION first}"
-npm ci
-npm version "$VERSION" --no-git-tag-version
-npm run refresh
-npm run typecheck
-npm run test:build
-```
-
-Review package.json, package-lock.json and any generated changes. Verify the
-[manual checks](build.md) on a disposable spreadsheet. Open a PR and wait for
-passing CI. Merge the version changes only after review.
-
-## Publish after merging
-
-From a clean checkout, inspect the reviewed merge commit on master and its
-package version. If master has advanced, use the reviewed commit explicitly.
-The maintainer creates and pushes only the intended tag.
+The Git tag sets the release version. No package edits or version-bump PR are
+required. Verify CI and the [manual checks](build.md), then confirm the commit
+you intend to publish.
 
 ```sh
 git switch master
 git pull --ff-only
 git log -1 --oneline
-node -p 'require("./package.json").version'
 ```
 
-After confirming the commit, set `VERSION` to that exact package version.
+Replace the example tag below with your chosen version. Push only that tag.
 
 ```sh
-git tag -a "v${VERSION:?Set VERSION first}" -m "Release v$VERSION"
-git push origin "refs/tags/v${VERSION:?Set VERSION first}"
+git tag -a v1.2.3 -m "Release v1.2.3"
+git push origin refs/tags/v1.2.3
 ```
 
 Watch **Actions → Release**. The tag must point to a commit in master history.
-The workflow checks the package version, builds and tests the
+The workflow validates the tag, builds and tests the
 standalone script, and verifies it matches the tracked copy. The release
 includes installation instructions and the generated changelog. Only
 `main.js` is uploaded as an installer. GitHub also provides source archives.

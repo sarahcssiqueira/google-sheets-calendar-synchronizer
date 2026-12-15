@@ -1,12 +1,10 @@
 const { writeFileSync } = require("node:fs");
-const { version } = require("../package.json");
 
 // Accept the project's stable and numbered preview tags only.
-function releaseNotes(tag, expectedVersion, repo) {
-  if (!expectedVersion) throw new Error("Set the package.json version in a release preparation PR before tagging.");
+function releaseNotes(tag, repo) {
   const format = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?$/;
-  if (!format.test(tag) || tag !== "v" + expectedVersion) {
-    throw new Error("Expected a supported release tag matching package.json: v" + expectedVersion);
+  if (!format.test(tag)) {
+    throw new Error("Expected a tag such as v1.2.3 or v1.2.3-beta.1.");
   }
   const url = "https://github.com/" + repo;
   const files = url + "/blob/" + tag;
@@ -20,8 +18,7 @@ function releaseNotes(tag, expectedVersion, repo) {
 }
 
 if (require.main === module) {
-  const notes = releaseNotes(process.env.GITHUB_REF_NAME, version,
-    process.env.GITHUB_REPOSITORY);
+  const notes = releaseNotes(process.env.GITHUB_REF_NAME, process.env.GITHUB_REPOSITORY);
   writeFileSync("release-notes.md", notes + "\n\n");
 }
 
