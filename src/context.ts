@@ -19,6 +19,7 @@ interface ListQuery {
 }
 
 interface SyncContext {
+  saved: TabSettings | null;
   sheet: Sheet;
   calendarId: string;
   timeZone: string;

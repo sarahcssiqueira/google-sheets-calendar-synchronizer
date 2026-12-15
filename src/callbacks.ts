@@ -5,5 +5,6 @@ type SyncCallbacks = MenuCallback<
   | typeof createorUpdateEvents
   | typeof importFromSheetMenu
   | typeof exportCalendarEventsToSheet
+  | typeof showSyncSettings
   | typeof showDocumentation
 >;

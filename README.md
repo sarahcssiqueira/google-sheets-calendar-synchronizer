@@ -10,12 +10,10 @@ tab. Changes and deletions do not propagate automatically.
 
 ## Install in a disposable spreadsheet first
 
-1. In Google Calendar, create a private test calendar. Open its **Settings and sharing**
-   and copy the **Calendar ID** under **Integrate calendar**. Use an account that can
+1. Create a private test calendar in Google Calendar. Use an account that can
    read and edit events. Leave guests off test events.
-2. Create a Google spreadsheet you can edit. Name the tab `Events` and set `sheetName` to `Events` in step 5. In row 1 enter
-   the six headers below. Format C and D as **Date time**. Check the spreadsheet
-   time zone under **File → Settings** so the displayed times match your intent.
+2. Create a Google spreadsheet you can edit. Check its time zone under
+   **File → Settings** so displayed times match your intent.
 3. From that spreadsheet, open **Extensions → Apps Script**. Paste the complete
    [main.js](main.js) into the bound script, replacing the starter code. Do not
    copy the tests. Save the project.
@@ -24,15 +22,38 @@ tab. Changes and deletions do not propagate automatically.
    standard Google Cloud project, also enable **Google Calendar API** in that project.
    The default project handles this automatically. See Google's
    [advanced services guide](https://developers.google.com/apps-script/guides/services/advanced).
-5. Edit `SYNC_CONFIG` as described below, save and reload the spreadsheet. Select
-   the configured tab, then choose an action under **Sync Data with Calendar**.
+5. Reload the spreadsheet. On a blank tab, enter the headers below and format
+   C and D as date times. Choose **Sync Data with Calendar → Sync settings**.
    Review the [authorization request](https://developers.google.com/apps-script/guides/services/authorization)
    for spreadsheet and calendar access. Use the intended account. If authorization
    interrupts the run, check the sheet and calendar before repeating it.
 
+6. Before entering data, open **Sync settings**, select the test calendar
+   by name and ID, check the time zone and date range, then click **Save**.
+   The sidebar is included in `main.js`. No extra HTML files are needed.
+
 ![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
 
-### Configuration
+### Shared tab settings
+
+All editors share the saved calendar ID, export window, and time zone for a tab. The script uses [document properties](https://developers.google.com/apps-script/reference/properties/properties-service)
+keyed by tab ID, so renaming a configured tab preserves its settings. Each
+editor needs their own Calendar access. Readers can export to the sheet.
+Calendar imports require writer or owner access. Reopen the sidebar after
+switching tabs or after another editor changes the settings.
+
+**Save** changes defaults. **Cancel** discards unsaved changes. **Reset shared
+settings** removes only this tab's preferences. Manual defaults apply again
+on the configured tab. To prevent redirecting existing events, connecting a
+different calendar requires an empty A–F data area. Use a new template for
+another calendar. Reset is blocked if it could redirect existing rows.
+
+### Manual configuration
+
+Existing installations can keep using `SYNC_CONFIG`. Set the fields below in
+your Apps Script copy. On the named tab enter the six headers in row 1 and
+format the ID column as plain text and the start and end as date times.
+Saved sidebar settings take precedence. The column mapping remains global.
 
 | Setting | Value |
 | --- | --- |
@@ -42,9 +63,8 @@ tab. Changes and deletions do not propagate automatically.
 | `startDate`, `endDate` | Export window in `YYYY-MM-DD`. Start midnight is inclusive and end midnight exclusive in the configured zone. For all of 2026 use `2026-01-01` and `2027-01-01`. |
 | `columns` | Keep the default mapping below or assign each index 0–5 exactly once. |
 
-Both actions validate the settings and active tab. **Import reads all populated
-rows below the header, even outside the export window.** Neither action writes
-to columns G onward.
+**Import Data from Sheet to Calendar** processes all populated rows below the
+header, including hidden rows and events outside the export window.
 
 ### Sheet layout
 
@@ -63,6 +83,12 @@ all-day events and special types such as birthdays and focus time are skipped.
 ## Choose a direction
 
 ### Export Calendar Events to Sheet
+
+The menu action uses the saved window. For a one-time window, open **Sync
+settings** and choose **This week** (Monday through Sunday), **Next month**,
+**Next 30 days** (including today) or custom dates. Both sidebar dates are
+inclusive in the selected time zone. **Export once** uses the confirmed dates
+without saving them. Save calendar or time zone changes before exporting.
 
 Export reads all result pages and appends unseen IDs below the last populated
 row. It preserves drafts, formulas, notes in other columns and rows absent from
@@ -146,7 +172,7 @@ The tests run offline without Google credentials or package installation. They l
 menu. In-memory Google services simulate calendar events and sheet columns A–F.
 Only copy `main.js` into Apps Script.
 
-For development, edit [src/main.ts](src/main.ts) and follow the
+For development, edit the sources in [src/](src/) and follow the
 [TypeScript workflow](docs/typescript.md) to regenerate `main.js`.
 Run the [build and compatibility checks](docs/build.md) before merging.
 

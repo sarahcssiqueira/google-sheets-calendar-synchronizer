@@ -1,5 +1,5 @@
 "use strict";
-/** Generated from src/main.ts. Edit SYNC_CONFIG here only in your Apps Script copy.
+/** Generated from src/. Edit SYNC_CONFIG here only in your Apps Script copy.
  * The export window ends at midnight on endDate, exclusive.
  * @preserve
  */
@@ -17,18 +17,31 @@ const SYNC_CONFIG = {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
  * @preserve
  */
-function syncContext_() {
-  const { calendarId, sheetName, timeZone, columns, startDate, endDate } = SYNC_CONFIG;
-  if (typeof calendarId !== "string" || !calendarId || /\s/.test(calendarId)) {
-    throw new Error("Set a valid calendarId in SYNC_CONFIG.");
+function syncContext_(write = false, range) {
+  const sheet = SpreadsheetApp.getActiveSheet();
+  if (range) checkPanel_(range, sheet);
+  const saved = readSettings_(sheet);
+  const { calendarId, timeZone, startDate, endDate } = saved ?? SYNC_CONFIG;
+  const { sheetName, columns } = SYNC_CONFIG;
+  if (!saved && (!sheetName.trim() || sheet.getName() !== sheetName)) {
+    throw new Error("Open Sync settings for this tab or select the configured sheet: " + sheetName);
   }
-  if (typeof sheetName !== "string" || !sheetName.trim()) {
-    throw new Error("Set sheetName in SYNC_CONFIG.");
+  if (!calendarId || /\s/.test(calendarId)) {
+    throw new Error("Choose a calendar in Sync settings or set calendarId in SYNC_CONFIG.");
   }
+  validateColumns_(columns);
+  const { from, to } = range ? validateWindow_(range.startDate, shiftDay_(range.endDate, 1), timeZone) : validateWindow_(startDate, endDate, timeZone);
+  if (saved) assertCalendarAccess_(calendarId, write);
+  else if (!CalendarApp.getCalendarById(calendarId)) throw new Error("Calendar unavailable: " + calendarId);
+  return { sheet, calendarId, timeZone, columns, from, to, saved };
+}
+function validateColumns_(columns) {
   const fields = ["id", "title", "start", "end", "description", "color"];
   if (!columns || Object.keys(columns).length !== 6 || !fields.every((field) => Number.isInteger(columns[field]) && columns[field] >= 0 && columns[field] < 6) || new Set(Object.values(columns)).size !== 6) {
     throw new Error("Map each field to a unique column from A to F (0–5).");
   }
+}
+function validateWindow_(startDate, endDate, timeZone) {
   if (typeof timeZone !== "string" || !timeZone.trim()) {
     throw new Error("Set timeZone in SYNC_CONFIG.");
   }
@@ -47,13 +60,7 @@ function syncContext_() {
   const from = boundary(startDate);
   const to = boundary(endDate);
   if (!(from < to)) throw new Error("endDate must be after startDate.");
-  const sheet = SpreadsheetApp.getActiveSheet();
-  if (!sheet || sheet.getName() !== sheetName) {
-    throw new Error("Select the configured sheet: " + sheetName);
-  }
-  const calendar = CalendarApp.getCalendarById(calendarId);
-  if (!calendar) throw new Error("Calendar unavailable: " + calendarId);
-  return { sheet, calendarId, timeZone, columns, from, to };
+  return { from, to };
 }
 /**
  * Treats empty cells and whitespace-only values as blank.
@@ -77,7 +84,7 @@ function isValidDate_(value) {
  * @see https://developers.google.com/apps-script/reference/lock/lock
  * @preserve
  */
-function runSync_(operation, sync) {
+function runSync_(operation, sync, alert = true) {
   const result = {
     created: 0,
     updated: 0,
@@ -94,7 +101,9 @@ function runSync_(operation, sync) {
     console.error(error.stack || String(error));
     result.stopped = error.message || String(error);
   }
-  SpreadsheetApp.getUi().alert(syncMessage_(operation, result));
+  const message = syncMessage_(operation, result);
+  if (alert) SpreadsheetApp.getUi().alert(message);
+  return message;
 }
 /**
  * Formats the alert with recovery instructions before other row details.
@@ -212,7 +221,7 @@ function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result)
  * @preserve
  */
 function importRows_(result) {
-  const { sheet, calendarId, timeZone, columns } = syncContext_();
+  const { sheet, calendarId, timeZone, columns } = syncContext_(true);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   const events = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
@@ -333,8 +342,8 @@ function exportCalendarEventsToSheet() {
  * @see https://developers.google.com/calendar/api/v3/reference/events/list
  * @preserve
  */
-function exportEvents_(result) {
-  const { sheet, calendarId, columns, from, to } = syncContext_();
+function exportEvents_(result, range) {
+  const { sheet, calendarId, columns, from, to, saved } = syncContext_(false, range);
   const query = {
     timeMin: from.toISOString(),
     timeMax: to.toISOString(),
@@ -367,7 +376,13 @@ function exportEvents_(result) {
   } while (query.pageToken);
   if (!data.length) return;
   try {
-    withDocumentLock_(() => appendNewEvents_(sheet, columns, data, result));
+    withDocumentLock_(() => {
+      if (range) checkPanel_(range, SpreadsheetApp.getActiveSheet());
+      if (JSON.stringify(readSettings_(sheet)) !== JSON.stringify(saved)) {
+        throw new Error("Sync settings changed during export. Try again.");
+      }
+      appendNewEvents_(sheet, columns, data, result);
+    });
     result.exported = result.pending || 0;
   } catch (error) {
     if (result.pending) {
@@ -448,7 +463,7 @@ function appendNewEvents_(sheet, columns, data, result) {
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
-  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addSubMenu(
+  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addItem("Sync settings", "showSyncSettings").addSeparator().addSubMenu(
     ui.createMenu("About").addItem("Documentation", "showDocumentation")
   ).addToUi();
 }
@@ -471,4 +486,399 @@ function showDocumentation() {
  */
 function closeDialog() {
   google.script.host.close();
+}
+class InvalidSettingsError extends Error {
+}
+/**
+ * Scope shared settings to a tab even when its name changes.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/sheet#getSheetId()
+ * @preserve
+ */
+function settingsKey_(sheet) {
+  return "calendar-sync.tab." + sheet.getSheetId();
+}
+/**
+ * Validate stored and incoming settings and discard fields outside the shared schema.
+ * @see https://developers.google.com/apps-script/guides/properties
+ * @preserve
+ */
+function checkedSettings_(value) {
+  const { calendarId, timeZone, startDate, endDate, showStatus } = value;
+  if (typeof calendarId !== "string" || !calendarId || /\s/.test(calendarId) || calendarId === "primary" || typeof showStatus !== "boolean") {
+    throw new Error("Choose a specific calendar and a valid status option.");
+  }
+  validateWindow_(startDate, endDate, timeZone);
+  return { calendarId, timeZone, startDate, endDate, showStatus };
+}
+/**
+ * Fall back to manual setup only when the tab has no stored settings.
+ * @see https://developers.google.com/apps-script/reference/properties/properties-service
+ * @preserve
+ */
+function readSettings_(sheet) {
+  const raw = PropertiesService.getDocumentProperties().getProperty(settingsKey_(sheet));
+  if (raw === null) return null;
+  try {
+    return checkedSettings_(JSON.parse(raw));
+  } catch {
+    throw new InvalidSettingsError("Invalid saved settings. Back up the tab and reset its settings before syncing.");
+  }
+}
+/**
+ * A tab with event rows must stay bound to its existing calendar.
+ * @see https://developers.google.com/apps-script/reference/spreadsheet/range#isBlank()
+ * @preserve
+ */
+function hasSyncRows_(sheet) {
+  const count = sheet.getLastRow() - 1;
+  return count > 0 && !sheet.getRange(2, 1, count, 6).isBlank();
+}
+/**
+ * Save settings shared by all editors after checking the current editor's access.
+ * @see https://developers.google.com/apps-script/reference/properties/properties
+ * @preserve
+ */
+function saveSettings_(sheet, settings) {
+  const next = checkedSettings_(settings);
+  const manual = sheet.getName() === SYNC_CONFIG.sheetName ? SYNC_CONFIG.calendarId : null;
+  const current = readSettings_(sheet)?.calendarId ?? manual;
+  if (next.calendarId !== current && hasSyncRows_(sheet)) {
+    throw new Error("Choose a new empty tab to connect a different calendar.");
+  }
+  assertCalendarAccess_(next.calendarId, false);
+  PropertiesService.getDocumentProperties().setProperty(settingsKey_(sheet), JSON.stringify(next));
+}
+/**
+ * Remove only the active tab's preferences when the fallback target is safe.
+ * @see https://developers.google.com/apps-script/reference/properties/properties
+ * @preserve
+ */
+function resetSettings_(sheet) {
+  if (hasSyncRows_(sheet)) {
+    const saved = readSettings_(sheet);
+    if (saved && saved.calendarId !== SYNC_CONFIG.calendarId) {
+      throw new Error("Reset could redirect existing rows. Back up and clear the tab first.");
+    }
+  }
+  PropertiesService.getDocumentProperties().deleteProperty(settingsKey_(sheet));
+}
+/**
+ * Return readable calendars including hidden entries, retaining IDs for duplicate names.
+ * @see https://developers.google.com/calendar/api/v3/reference/calendarList/list
+ * @preserve
+ */
+function listCalendars_() {
+  const calendars = [];
+  let pageToken;
+  do {
+    const page = Calendar.CalendarList.list({ minAccessRole: "reader", showHidden: true, pageToken });
+    for (const entry of page.items || []) {
+      const { id, accessRole } = entry;
+      if (id && accessRole && ["reader", "writer", "owner"].includes(accessRole)) {
+        calendars.push({ id, name: entry.summaryOverride || entry.summary || id, accessRole });
+      }
+    }
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return calendars;
+}
+/**
+ * Recheck the current editor's permissions before using a shared target.
+ * @see https://developers.google.com/calendar/api/v3/reference/calendarList/get
+ * @preserve
+ */
+function assertCalendarAccess_(id, write) {
+  let entry;
+  try {
+    entry = Calendar.CalendarList.get(id);
+  } catch {
+    throw new Error("Cannot verify access to the selected calendar. Check permissions and Calendar v3.");
+  }
+  if (!entry || entry.id !== id || !["reader", "writer", "owner"].includes(entry.accessRole || "")) {
+    throw new Error("Selected calendar is unavailable to this account.");
+  }
+  if (write && entry.accessRole === "reader") {
+    throw new Error("This calendar is read-only. Import requires edit access.");
+  }
+}
+/**
+ * Open the embedded settings form without adding files to the bound script.
+ * @see https://developers.google.com/apps-script/guides/dialogs
+ * @preserve
+ */
+function showSyncSettings() {
+  SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 16px; color: #182b36; font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere }
+  h1 { font-size: 18px; margin: 0 }
+  h2 { font-size: 15px; border-top: 1px solid #d9e1e3; margin: 16px 0 6px; padding-top: 14px }
+  p { font-size: 13px; color: #4a5c65; margin: 5px 0 10px }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+  label { display: block; margin-top: 10px; font-weight: 600 }
+  input, select, button { font: inherit; color: inherit; background: white; border: 1px solid #81939d; border-radius: 6px; padding: 8px; min-width: 0 }
+  input:not([type=checkbox]), select { display: block; margin-top: 4px; width: 100% }
+  input[type=checkbox] { accent-color: #096654; margin: 0 4px 0 0 }
+  button { cursor: pointer; color: #096654; font-weight: 600 }
+  button:disabled { opacity: .55; cursor: default }
+  button:hover:enabled { background: #edf8f5 }
+  :focus-visible { outline: 3px solid #2864ce; outline-offset: 2px }
+  #save { background: #096654; color: white; border-color: #096654 }
+  #save:hover:enabled { background: #054c40 }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px }
+  #message { white-space: pre-wrap; color: #096654; margin-top: 12px }
+  #message.error { color: #a42424 }
+  #reset, #cancel { border-color: transparent; padding-inline: 2px; font-size: 13px }
+  #cancel { float: right }
+</style>
+</head>
+<body>
+<button id="cancel" type="button">Cancel</button>
+<h1 id="sheet">Sync settings</h1>
+<p>Saved settings apply to all editors of this tab.</p>
+<form id="panel">
+  <fieldset id="fields" disabled>
+    <label for="calendar">Calendar</label>
+    <select id="calendar" required aria-describedby="access"></select>
+    <p id="access"></p>
+    <label for="zone">Time zone</label>
+    <input id="zone" required placeholder="America/Sao_Paulo">
+    <h2>Calendar to sheet</h2>
+    <label for="preset">Date range</label>
+    <select id="preset">
+      <option value="">Custom dates</option>
+      <option value="week">This week</option>
+      <option value="month">Next month</option>
+      <option value="30">Next 30 days</option>
+    </select>
+    <label for="start">From</label>
+    <input id="start" type="date" required>
+    <label for="end">Through (inclusive)</label>
+    <input id="end" type="date" required>
+    <p>Save sets these dates as defaults. Export once appends new events for these dates without changing defaults.</p>
+    <div class="actions">
+      <button id="save" type="submit">Save</button>
+      <button id="export" type="button">Export once</button>
+    </div>
+    <button id="reset" type="button">Reset shared settings…</button>
+  </fieldset>
+</form>
+<p id="message" role="status" aria-live="polite"></p>
+<script>
+  const el = id => document.getElementById(id);
+  let panel;
+  function notify(text, error = false) {
+    el('message').className = error ? 'error' : '';
+    el('message').textContent = text;
+  }
+  function request(label, success) {
+    el('fields').disabled = el('cancel').disabled = true;
+    notify(label);
+    function finish() {
+      el('fields').disabled = !panel;
+      el('cancel').disabled = false;
+    }
+    return google.script.run.withSuccessHandler(value => {
+      success(value);
+      finish();
+    }).withFailureHandler(error => {
+      finish();
+      notify(error.message || String(error), true);
+    });
+  }
+  function updateAccess() {
+    const target = panel.calendars.find(c => c.id === el('calendar').value);
+    const savedTarget = target && target.id === panel.calendarId &&
+      el('zone').value === panel.timeZone;
+    el('export').disabled = !savedTarget;
+    el('save').disabled = !target || !!panel.invalid;
+    if (panel.invalid) {
+      el('export').disabled = true;
+      notify('Invalid saved settings. Back up the tab and reset on an empty tab before syncing.', true);
+      return;
+    }
+    el('access').textContent = target
+      ? target.id + ' · ' + (['owner','writer'].includes(target.accessRole) ? 'Read and write' : 'Read only. Export only.')
+      : 'Choose an accessible calendar.';
+    notify(target && !savedTarget ? 'Save the tab settings before exporting.' : '');
+  }
+  function setDates(range) {
+    el('start').value = range.startDate;
+    el('end').value = range.endDate;
+  }
+  function render(data) {
+    panel = data;
+    el('sheet').textContent = data.sheetName;
+    const picker = el('calendar');
+    picker.replaceChildren(new Option('Select a calendar', ''));
+    for (const c of data.calendars) {
+      picker.add(new Option(c.name + ' · ' + c.accessRole + ' · ' + c.id, c.id));
+    }
+    picker.value = data.calendarId;
+    el('zone').value = data.timeZone;
+    el('reset').disabled = !data.saved;
+    el('preset').value = '';
+    setDates(data);
+    updateAccess();
+    if (data.calendarId && !picker.value) notify('Configured calendar unavailable. Check access or reopen the sidebar.', true);
+  }
+  const identity = () => ({ sheetId: panel.sheetId, revision: panel.revision });
+  function dates() {
+    return { startDate: el('start').value, endDate: el('end').value };
+  }
+  function valid() {
+    if (!el('panel').reportValidity()) return false;
+    if (el('end').value < el('start').value) {
+      notify('Choose an end date on or after the start date.', true);
+      return false;
+    }
+    return true;
+  }
+  el('panel').oninput = event => {
+    if (['start','end','zone'].includes(event.target.id)) el('preset').value = '';
+    updateAccess();
+  };
+  el('preset').onchange = () => {
+    const preset = el('preset').value;
+    if (preset) {
+      el('preset').value = '';
+      request('Calculating dates…', range => {
+        el('preset').value = preset;
+        setDates(range);
+        updateAccess();
+      }).getSyncPreset(preset, el('zone').value);
+    }
+  };
+  el('panel').onsubmit = event => {
+    event.preventDefault();
+    if (el('save').disabled || !valid()) return;
+    request('Saving…', data => {
+      render(data);
+      notify('Settings saved for this tab.');
+    }).saveSyncPanel({ ...identity(), ...dates(), calendarId: el('calendar').value,
+      timeZone: el('zone').value, showStatus: false });
+  };
+  el('export').onclick = () => {
+    if (!el('export').disabled && valid()) {
+      request('Exporting…', summary => notify(summary)).exportSyncRange({ ...identity(), ...dates() });
+    }
+  };
+  el('reset').onclick = () => {
+    if (confirm('Remove the shared settings for this tab and return to the script defaults?')) {
+      request('Resetting…', render).resetSyncPanel(identity());
+    }
+  };
+  el('cancel').onclick = () => google.script.host.close();
+  request('Loading calendars…', render).getSyncPanel();
+<\/script>
+</body>
+</html>
+`).setTitle("Sync settings"));
+}
+function shiftDay_(value, offset) {
+  const date = /* @__PURE__ */ new Date(value + "T00:00:00Z");
+  if (!isValidDate_(date) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error("Enter a valid date in YYYY-MM-DD format.");
+  }
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+/**
+ * Compute inclusive presets from today's date in the selected calendar time zone.
+ * @see https://developers.google.com/apps-script/reference/utilities/utilities
+ * @preserve
+ */
+function getSyncPreset(preset, timeZone) {
+  new Intl.DateTimeFormat("en", { timeZone });
+  const today = Utilities.formatDate(/* @__PURE__ */ new Date(), timeZone, "yyyy-MM-dd");
+  const date = /* @__PURE__ */ new Date(today + "T00:00:00Z");
+  if (preset === "week") {
+    const monday = shiftDay_(today, -((date.getUTCDay() + 6) % 7));
+    return { startDate: monday, endDate: shiftDay_(monday, 6) };
+  }
+  if (preset === "month") {
+    date.setUTCMonth(date.getUTCMonth() + 1, 1);
+    const startDate = date.toISOString().slice(0, 10);
+    date.setUTCMonth(date.getUTCMonth() + 1, 0);
+    return { startDate, endDate: date.toISOString().slice(0, 10) };
+  }
+  if (preset === "30") return { startDate: today, endDate: shiftDay_(today, 29) };
+  throw new Error("Unknown date preset.");
+}
+function panelState_(sheet) {
+  let saved = null;
+  let invalid = false;
+  try {
+    saved = readSettings_(sheet);
+  } catch (error) {
+    if (!(error instanceof InvalidSettingsError)) throw error;
+    invalid = true;
+  }
+  const sheetName = sheet.getName();
+  const manual = !invalid && sheetName === SYNC_CONFIG.sheetName && SYNC_CONFIG.calendarId !== "YOUR CALENDAR ID";
+  const calendarId = saved?.calendarId ?? (manual ? SYNC_CONFIG.calendarId : "");
+  const { timeZone, startDate, endDate } = saved ?? SYNC_CONFIG;
+  return {
+    sheetId: sheet.getSheetId(),
+    sheetName,
+    invalid,
+    saved: !!saved || invalid,
+    calendarId,
+    timeZone,
+    startDate,
+    endDate: shiftDay_(endDate, -1),
+    showStatus: saved?.showStatus ?? false,
+    revision: JSON.stringify([sheetName, saved, invalid, calendarId, timeZone, startDate, endDate])
+  };
+}
+function checkPanel_(target, sheet) {
+  if (target.sheetId !== sheet.getSheetId() || target.revision !== panelState_(sheet).revision) {
+    throw new Error("The active tab or its settings changed. Reopen Sync settings.");
+  }
+}
+/**
+ * Load the shared settings and the current editor's accessible calendars.
+ * @see https://developers.google.com/apps-script/guides/html/communication
+ * @preserve
+ */
+function getSyncPanel() {
+  return { ...panelState_(SpreadsheetApp.getActiveSheet()), calendars: listCalendars_() };
+}
+function changePanel_(target, change) {
+  withDocumentLock_(() => {
+    const sheet = SpreadsheetApp.getActiveSheet();
+    checkPanel_(target, sheet);
+    change(sheet);
+  });
+  return getSyncPanel();
+}
+/**
+ * Save an inclusive date range as a half-open Calendar query window.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/list
+ * @preserve
+ */
+function saveSyncPanel(input) {
+  return changePanel_(input, (sheet) => saveSettings_(sheet, {
+    ...input,
+    endDate: shiftDay_(input.endDate, 1)
+  }));
+}
+/**
+ * Reset the current tab only if the sidebar still refers to its latest settings.
+ * @see https://developers.google.com/apps-script/reference/properties/properties
+ * @preserve
+ */
+function resetSyncPanel(target) {
+  return changePanel_(target, resetSettings_);
+}
+/**
+ * Export the confirmed inclusive range once without changing the saved defaults.
+ * @see https://developers.google.com/calendar/api/v3/reference/events/list
+ * @preserve
+ */
+function exportSyncRange(input) {
+  return runSync_("Export", (result) => exportEvents_(result, input), false);
 }

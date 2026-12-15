@@ -16,8 +16,9 @@ the same fixtures against that file. If the copy is stale, update it with
 checks that the script loads without Node globals or a module loader, exposes
 the menu functions and keeps `SYNC_CONFIG` editable.
 
-To generate only the JavaScript file, run `npm run build`. esbuild transforms
-`src/main.ts` without bundling, wrapping or minifying its top-level declarations.
+To generate only the JavaScript file, run `npm run build`. [The build script](../scripts/build.cjs)
+combines the TypeScript sources and embeds `src/sidebar.html` as a string.
+esbuild preserves top-level function names for Apps Script.
 The TypeScript callback contract in `src/callbacks.ts` checks the entry points
 against the current source without adding runtime wrappers. Keep imports,
 exports and Node dependencies out of the Apps Script source.

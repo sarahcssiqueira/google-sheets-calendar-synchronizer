@@ -67,6 +67,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
   };
   let capacity = options.capacity ?? 1000;
   const sheet = {
+    getSheetId: () => 7,
     getMaxRows: () => capacity,
     insertRowsAfter(after, amount) {
       assert.equal(after, capacity);
@@ -144,6 +145,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
         return date.toLocaleDateString("sv-SE", { timeZone: zone });
       },
     },
+    PropertiesService: { getDocumentProperties: () => ({getProperty: () => null}) },
     LockService: { getDocumentLock: () => lock },
     SpreadsheetApp: {
       getActiveSheet: () => sheet,
@@ -177,6 +179,7 @@ function setup(rows = [], calendarRows = [], options = {}) {
     lifecycle,
     alerts,
     alertLifecycle,
+    context, sheet,
     runLegacyImport: () => context.importFromSheetMenu(),
     Events,
     run(label) {
@@ -715,4 +718,104 @@ test("deferred ID save failures keep the recovery ID visible after releasing the
   assert.match(message, /Row 2: created1/);
   assert.deepEqual(alertLifecycle, ["release"]);
   assert.ok(calls.some(([op, detail]) => op === "error" && /created1.*flush error/.test(detail)));
+});
+
+function panelFixture(rows = []) {
+  const fixture = setup(rows, []);
+  const { context } = fixture;
+  const store = new Map();
+  context.PropertiesService.getDocumentProperties = () => ({
+    getProperty: key => store.get(key) ?? null,
+    setProperty: (key, value) => store.set(key, value),
+    deleteProperty: key => store.delete(key),
+  });
+  const entry = { id: calendarId, summary: "Test calendar", accessRole: "writer" };
+  context.Calendar.CalendarList = { list: () => ({ items: [entry] }), get: () => entry };
+  return { ...fixture, store, entry };
+}
+
+test("sidebar saves shared dates, rejects stale revisions and tabs, and prevents read-only imports", () => {
+  const { context, sheet, entry, run, calls } = panelFixture([row]);
+  const first = context.getSyncPanel();
+  assert.equal(first.endDate, "2023-12-31");
+  const saved = context.saveSyncPanel({ ...first, endDate: "2023-01-01" });
+  assert.equal(saved.endDate, "2023-01-01");
+  assert.throws(() => context.resetSyncPanel(first), /changed/);
+  assert.throws(() => context.saveSyncPanel({ ...saved, sheetId: 42 }), /changed/);
+  entry.accessRole = "reader";
+  assert.match(run(importLabel), /read-only/);
+  assert.ok(!calls.some(([name]) => name === "patch"));
+  sheet.getName = () => "Renamed";
+  assert.match(context.exportSyncRange(saved), /changed/);
+  run(exportLabel);
+  assert.deepEqual(calls.find(([name]) => name === "list"), ["list", "2023-01-01T03:00:00.000Z", "2023-01-02T03:00:00.000Z"]);
+});
+
+test("invalid properties block synchronization but allow recovery on an empty sheet", () => {
+  const { context, store, run } = panelFixture();
+  store.set("calendar-sync.tab.7", "{");
+  assert.match(run(importLabel), /Invalid saved/);
+  const panel = context.getSyncPanel();
+  assert.equal(panel.invalid, true);
+  assert.equal(context.resetSyncPanel(panel).saved, false);
+  assert.equal(store.size, 0);
+});
+
+test("one-time exports respect DST boundaries without saving changes or requesting invalid windows", () => {
+  const { context, calls, store } = panelFixture();
+  context.Utilities.parseDate = value => new Date(value + (value === "2026-03-08" ? "T05:00:00Z" : "T04:00:00Z"));
+  vm.runInContext('Object.assign(SYNC_CONFIG, {timeZone:"America/New_York"})', context);
+  const panel = context.getSyncPanel();
+  const input = { ...panel, startDate: "2026-03-08", endDate: "2026-03-08" };
+  assert.match(context.exportSyncRange(input), /Nothing to process/);
+  assert.match(context.exportSyncRange({ ...input, startDate: "2026-03-09" }), /Stopped/);
+  assert.match(context.exportSyncRange({ ...input, endDate: "2026-02-30" }), /Stopped/);
+  assert.deepEqual(calls.filter(([name]) => name === "list"), [["list", "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"]]);
+  assert.equal(store.size, 0);
+});
+
+test("date presets use the selected zone, Monday weeks and calendar month boundaries", () => {
+  const { context } = setup();
+  context.Utilities.formatDate = (_, zone) => zone === "UTC" ? "2024-01-01" : "2023-12-31";
+  const preset = (key, zone) => Object.values(context.getSyncPreset(key, zone));
+  assert.deepEqual(preset("week", "America/Sao_Paulo"), ["2023-12-25", "2023-12-31"]);
+  assert.deepEqual(preset("month", "UTC"), ["2024-02-01", "2024-02-29"]);
+  assert.deepEqual(preset("30", "America/Sao_Paulo"), ["2023-12-31", "2024-01-29"]);
+});
+
+test("the installed script serves the complete sidebar without a second Apps Script file", () => {
+  const { context } = setup();
+  const expected = readFileSync(require.resolve("../src/sidebar.html"), "utf8").replaceAll("\r\n", "\n");
+  let displayed;
+  context.HtmlService = {
+    createHtmlOutput: html => ({ setTitle: title => ({ html, title }) }),
+  };
+  context.SpreadsheetApp.getUi().showSidebar = output => { displayed = output; };
+  context.showSyncSettings();
+  assert.equal(displayed.title, "Sync settings");
+  assert.equal(displayed.html, expected);
+});
+
+test("a new tab can connect before data entry and then import a timed row", () => {
+  const rows = [];
+  const { context, sheet, run } = panelFixture(rows);
+  sheet.getName = () => "Events 2";
+  const panel = context.getSyncPanel();
+  assert.equal(panel.calendarId, "");
+  context.saveSyncPanel({ ...panel, calendarId });
+  rows.push(["", "First event", start, end, "", ""]);
+  assert.match(run(importLabel), /Created: 1/);
+  assert.equal(rows[0][0], "created1");
+  assert.match(run(importLabel), /Updated: 1/);
+});
+
+test("a target change while fetching Calendar pages cancels the append", () => {
+  const { context, Events, run, calls } = panelFixture();
+  const panel = context.saveSyncPanel(context.getSyncPanel());
+  Events.list = () => {
+    context.saveSyncPanel({ ...panel, showStatus: true });
+    return { items: [{ ...newEvent, id: "fetched" }] };
+  };
+  assert.match(run(exportLabel), /settings changed/);
+  assert.ok(!calls.some(([action]) => action === "write"));
 });
