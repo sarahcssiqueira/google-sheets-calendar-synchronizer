@@ -48,7 +48,7 @@ the target and you must edit `SYNC_CONFIG` manually after each push.
 From the repository root, install locked dependencies with `npm ci` and run:
 
 ```sh
-npm run test:build && node scripts/push-dev.cjs
+npm run push:dev
 ```
 
 Each push **replaces all code in the marked main file**, including any manual
