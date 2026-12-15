@@ -10,20 +10,22 @@ npm run test:build
 ```
 
 `npm test` runs the original fixtures against `main.js`. The final command
-rebuilds `dist/main.js` and runs the same fixtures against that file. It also
+rebuilds `dist/main.js`, checks that it matches the tracked copy, and runs
+the same fixtures against that file. If the copy is stale, update it with
+`npm run refresh` and review the diff before committing. The suite also
 checks that the script loads without Node globals or a module loader, exposes
 the menu functions and keeps `SYNC_CONFIG` editable.
 
 To generate only the JavaScript file, run `npm run build`. esbuild transforms
-one script without bundling, wrapping or minifying its top-level declarations.
+`src/main.ts` without bundling, wrapping or minifying its top-level declarations.
 The TypeScript callback contract in `src/callbacks.ts` checks the entry points
 against the current source without adding runtime wrappers. Keep imports,
 exports and Node dependencies out of the Apps Script source.
 
-## Live compatibility check before migration
+## Live compatibility check before merging the migration
 
 Local tests cannot establish that the Apps Script editor discovers the menu
-callbacks. Keep the existing installation path until this check passes.
+callbacks. Keep the existing release until this check passes.
 
 1. Follow the [test spreadsheet setup](../README.md#install-in-a-disposable-spreadsheet-first)
    with a disposable calendar. Substitute the full contents of `dist/main.js`
@@ -35,6 +37,6 @@ callbacks. Keep the existing installation path until this check passes.
    second timed event within the export window directly in Calendar. Export
    twice and confirm it appears once in the sheet.
 4. Record the tested commit, menu results, row and event counts, and any
-   errors in the build issue. Proceed with migration only if the baseline,
+   errors in the build issue. Merge the migration only if the baseline,
    artifact and live checks pass. Otherwise retain the current source and
    report the failing step without including private IDs or calendar data.

@@ -7,6 +7,13 @@ const vm = require("node:vm");
 const script = process.env.npm_lifecycle_event === "test:build" ? "../dist/main.js" : "../main.js";
 const source = readFileSync(require.resolve(script), "utf8");
 
+if (process.env.npm_lifecycle_event === "test:build") {
+  test("the copyable script matches the TypeScript build", () => {
+    const tracked = readFileSync(require.resolve("../main.js"), "utf8");
+    assert.ok(source === tracked.replaceAll("\r\n", "\n"), "Run npm run refresh to update main.js");
+  });
+}
+
 test("Apps Script can discover entry points and access editable settings without a module loader", () => {
   const context = vm.createContext({});
   vm.runInContext(source, context, { filename: script });
