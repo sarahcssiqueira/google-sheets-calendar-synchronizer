@@ -62,7 +62,7 @@ function isValidDate_(value) {
 /**
  * Creates or updates events in the configured calendar from spreadsheet rows.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
- * @see https://developers.google.com/calendar/api/v3/reference/events/update
+ * @see https://developers.google.com/calendar/api/v3/reference/events/patch
  */
 function createorUpdateEvents() {
   const lock = LockService.getDocumentLock();
@@ -155,7 +155,6 @@ function importRows_() {
       continue;
     }
 
-    event.id = eventID;
     updateEvent_(event, calendarId, eventID, rowNumber);
   }
 }
@@ -163,8 +162,12 @@ function importRows_() {
 /** Keep the original ID for reconciliation if an update fails. */
 function updateEvent_(event, calendarId, eventID, rowNumber) {
   try {
-    checkUpdateTarget_(calendarId, eventID);
-    Calendar.Events.update(event, calendarId, eventID);
+    const reason = checkUpdateTarget_(calendarId, eventID);
+    if (reason) {
+      console.error("Row " + rowNumber + " (ID " + eventID + "): skipped " + reason);
+      return;
+    }
+    Calendar.Events.patch(event, calendarId, eventID);
   } catch (error) {
     const message = String(error?.message || error);
     const code = Number(error?.details?.code || error?.code);
@@ -178,9 +181,16 @@ function updateEvent_(event, calendarId, eventID, rowNumber) {
   }
 }
 
-function isRecurring_(event) {
-  return Boolean(event.recurringEventId || event.originalStartTime ||
-    (event.recurrence && event.recurrence.length));
+/** Only ordinary, non-recurring timed events map to the sheet's managed fields. */
+function unsupportedReason_(event) {
+  if (event.status === "cancelled") return "cancelled event";
+  if (event.recurringEventId || event.originalStartTime || event.recurrence?.length) {
+    return "recurring event";
+  }
+  if (event.eventType && event.eventType !== "default") return "event type " + event.eventType;
+  if (event.start?.date || event.end?.date) return "all-day event";
+  if (!event.start?.dateTime || !event.end?.dateTime) return "event without start or end time";
+  return "";
 }
 
 /** Resolve only exact API IDs. Never infer an ID from an iCalUID. */
@@ -189,9 +199,7 @@ function checkUpdateTarget_(calendarId, id) {
   if (!target || target.id !== id || target.status === "cancelled") {
     throw new Error("Unresolved event ID. Reconcile the row with Calendar.");
   }
-  if (isRecurring_(target)) {
-    throw new Error("Recurring series and instances cannot be edited.");
-  }
+  return unsupportedReason_(target);
 }
 
 /**
@@ -200,7 +208,7 @@ function checkUpdateTarget_(calendarId, id) {
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
  */
 function exportCalendarEventsToSheet() {
-  const { sheet, calendarId, columns, from, to, timeZone } = syncContext_();
+  const { sheet, calendarId, columns, from, to } = syncContext_();
   const query = {
     timeMin: from.toISOString(),
     timeMax: to.toISOString(),
@@ -211,21 +219,17 @@ function exportCalendarEventsToSheet() {
   do {
     const page = Calendar.Events.list(calendarId, query);
     for (const event of page.items || []) {
-      if (event.status === "cancelled") continue;
-      if (isRecurring_(event)) {
-        console.log("Skipping recurring event " + event.id);
+      const reason = unsupportedReason_(event);
+      if (reason) {
+        console.log("Skipping " + reason + " (ID " + event.id + ")");
         continue;
       }
       if (!event.id) throw new Error("Calendar returned an event without an ID.");
       const row = [];
       row[columns.id] = event.id;
       row[columns.title] = event.summary || "";
-      row[columns.start] = event.start.dateTime
-        ? new Date(event.start.dateTime)
-        : Utilities.parseDate(event.start.date, timeZone, "yyyy-MM-dd");
-      row[columns.end] = event.end.dateTime
-        ? new Date(event.end.dateTime)
-        : Utilities.parseDate(event.end.date, timeZone, "yyyy-MM-dd");
+      row[columns.start] = new Date(event.start.dateTime);
+      row[columns.end] = new Date(event.end.dateTime);
       row[columns.description] = event.description || "";
       row[columns.color] = event.colorId || "";
       data.push(row);
