@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Validate version tag and master ancestry
+        run: |
+          git merge-base --is-ancestor HEAD origin/master
+          node scripts/release.cjs
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:build
+      - name: Stage the tested script and release notes for the publishing job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-inputs
+          path: |
+            dist/main.js
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-inputs
+      - name: Generate the changelog for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$TAG" -f configuration_file_path=.github/release.yml \
+            --jq '.body // empty' > CHANGELOG.md
+          test -s CHANGELOG.md
+          cat CHANGELOG.md >> release-notes.md
+      - name: Publish main.js for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" dist/main.js \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$TAG" --notes-file release-notes.md \
+            "${flags[@]}"
