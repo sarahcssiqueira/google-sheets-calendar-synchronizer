@@ -1,16 +1,21 @@
+"use strict";
+/** Generated from src/main.ts. Edit SYNC_CONFIG here only in your Apps Script copy.
+ * The export window ends at midnight on endDate, exclusive.
+ * @preserve
+ */
 const SYNC_CONFIG = {
   calendarId: "YOUR CALENDAR ID",
   sheetName: "Sheet1",
   timeZone: "America/Sao_Paulo",
   columns: { id: 0, title: 1, start: 2, end: 3, description: 4, color: 5 },
   startDate: "2026-01-01",
-  endDate: "2027-01-01", // Exclusive
+  endDate: "2027-01-01"
 };
-
 /**
  * Validates the active sheet and calendar and parses the export dates in the configured time zone.
  * @see https://developers.google.com/apps-script/reference/utilities/utilities
  * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ * @preserve
  */
 function syncContext_() {
   const { calendarId, sheetName, timeZone, columns, startDate, endDate } = SYNC_CONFIG;
@@ -21,16 +26,12 @@ function syncContext_() {
     throw new Error("Set sheetName in SYNC_CONFIG.");
   }
   const fields = ["id", "title", "start", "end", "description", "color"];
-  if (!columns || Object.keys(columns).length !== 6 ||
-      !fields.every(field => Number.isInteger(columns[field]) &&
-        columns[field] >= 0 && columns[field] < 6) ||
-      new Set(Object.values(columns)).size !== 6) {
+  if (!columns || Object.keys(columns).length !== 6 || !fields.every((field) => Number.isInteger(columns[field]) && columns[field] >= 0 && columns[field] < 6) || new Set(Object.values(columns)).size !== 6) {
     throw new Error("Map each field to a unique column from A to F (0–5).");
   }
   if (typeof timeZone !== "string" || !timeZone.trim()) {
     throw new Error("Set timeZone in SYNC_CONFIG.");
   }
-  // Reject unknown zones before Utilities can silently fall back to GMT.
   new Intl.DateTimeFormat("en", { timeZone });
   function boundary(value) {
     const pattern = "yyyy-MM-dd";
@@ -46,7 +47,6 @@ function syncContext_() {
   const from = boundary(startDate);
   const to = boundary(endDate);
   if (!(from < to)) throw new Error("endDate must be after startDate.");
-
   const sheet = SpreadsheetApp.getActiveSheet();
   if (!sheet || sheet.getName() !== sheetName) {
     throw new Error("Select the configured sheet: " + sheetName);
@@ -55,45 +55,51 @@ function syncContext_() {
   if (!calendar) throw new Error("Calendar unavailable: " + calendarId);
   return { sheet, calendarId, timeZone, columns, from, to };
 }
-
 /**
  * Treats empty cells and whitespace-only values as blank.
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ * @preserve
  */
 function isBlankCell_(value) {
   return value == null || String(value).trim() === "";
 }
-
 /**
  * Checks that a sheet value is a Date with a finite timestamp.
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ * @preserve
  */
 function isValidDate_(value) {
   return value instanceof Date && Number.isFinite(value.getTime());
 }
-
 /**
  * Runs a sync action and shows its summary after any document lock has been released.
  * @see https://developers.google.com/apps-script/reference/base/ui
  * @see https://developers.google.com/apps-script/reference/lock/lock
+ * @preserve
  */
 function runSync_(operation, sync) {
   const result = {
-    created: 0, updated: 0, exported: 0, skipped: 0, failed: 0,
-    recovery: [], details: [],
+    created: 0,
+    updated: 0,
+    exported: 0,
+    skipped: 0,
+    failed: 0,
+    recovery: [],
+    details: []
   };
   try {
     sync(result);
-  } catch (error) {
+  } catch (cause) {
+    const error = cause;
     console.error(error.stack || String(error));
     result.stopped = error.message || String(error);
   }
   SpreadsheetApp.getUi().alert(syncMessage_(operation, result));
 }
-
 /**
  * Formats the alert with recovery instructions before other row details.
  * @see https://developers.google.com/apps-script/reference/base/ui
+ * @preserve
  */
 function syncMessage_(operation, result) {
   const { created, updated, exported, skipped, failed, recovery, details, stopped } = result;
@@ -103,11 +109,10 @@ function syncMessage_(operation, result) {
   else if (failed || recovery.length) status = completed ? "Partial failure" : "Failed";
   else if (details.length) status = "Review skipped items";
   else if (!completed && !skipped) status = "Nothing to process";
-
   const lines = [
     operation + " — " + status,
     operation === "Import" ? "Created: " + created + " | Updated: " + updated : "Exported: " + exported,
-    "Skipped: " + skipped + " | Failed: " + failed,
+    "Skipped: " + skipped + " | Failed: " + failed
   ];
   if (stopped) lines.push(stopped);
   if (recovery.length) {
@@ -116,46 +121,46 @@ function syncMessage_(operation, result) {
   const messages = recovery.concat(details);
   lines.push(...messages.slice(0, 10));
   if (messages.length > 10) {
-    lines.push((messages.length - 10) + " more. See Apps Script execution logs for all details.");
+    lines.push(messages.length - 10 + " more. See Apps Script execution logs for all details.");
   }
   return lines.join("\n");
 }
-
 /**
  * Routes older menu entries to the current import callback until the spreadsheet reloads.
  * @see https://developers.google.com/apps-script/guides/menus
+ * @preserve
  */
 function importFromSheetMenu() {
   createorUpdateEvents();
 }
-
 /**
  * Counts a failed or skipped item and logs diagnostic details separately from the alert.
  * @see https://developers.google.com/apps-script/guides/logging
+ * @preserve
  */
 function recordIssue_(result, outcome, message, diagnostic = message) {
   result[outcome]++;
   result.details.push(message);
   console.error(diagnostic);
 }
-
 /**
  * Creates or updates events in the configured calendar from spreadsheet rows.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
  * @see https://developers.google.com/calendar/api/v3/reference/events/patch
+ * @preserve
  */
 function createorUpdateEvents() {
-  runSync_("Import", result => withDocumentLock_(() => importRows_(result)));
+  runSync_("Import", (result) => withDocumentLock_(() => importRows_(result)));
 }
-
 /**
  * Serializes sync operations on this spreadsheet and flushes pending writes before releasing the lock.
  * @see https://developers.google.com/apps-script/reference/lock/lock
  * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ * @preserve
  */
 function withDocumentLock_(operation) {
   const lock = LockService.getDocumentLock();
-  if (!lock || !lock.tryLock(5000)) {
+  if (!lock || !lock.tryLock(5e3)) {
     throw new Error("Cannot lock this spreadsheet. Another sync may already be running.");
   }
   try {
@@ -168,56 +173,54 @@ function withDocumentLock_(operation) {
     }
   }
 }
-
 /**
  * Creates an event and records its ID for recovery if the sheet write fails.
  * @see https://developers.google.com/calendar/api/v3/reference/events/insert
  * @see https://developers.google.com/apps-script/reference/spreadsheet/spreadsheet-app
+ * @preserve
  */
 function insertAndSaveId_(event, calendarId, sheet, rowNumber, idColumn, result) {
   let created;
   try {
     created = Calendar.Events.insert(event, calendarId);
   } catch (error) {
-    recordIssue_(result, "failed", "Row " + rowNumber + ": insert failed. Check Calendar before retrying.",
-      "Row " + rowNumber + ": insert failed. " + error.message);
+    recordIssue_(
+      result,
+      "failed",
+      "Row " + rowNumber + ": insert failed. Check Calendar before retrying.",
+      "Row " + rowNumber + ": insert failed. " + error.message
+    );
     return;
   }
   if (!created || typeof created.id !== "string" || !created.id.trim()) {
     recordIssue_(result, "failed", "Row " + rowNumber + ": Calendar returned no valid ID. Check Calendar before importing again.");
     return;
   }
-
   result.created++;
   try {
     sheet.getRange(rowNumber, idColumn).setValue(created.id);
-    // Catch deferred Sheets errors while we still know the row and Calendar ID.
     SpreadsheetApp.flush();
   } catch (error) {
     result.recovery.push("Row " + rowNumber + ": " + created.id);
-    console.error("Row " + rowNumber + ": created event " + created.id +
-      ", but ID write-back failed. Restore the ID before importing again. " + error.message);
+    console.error("Row " + rowNumber + ": created event " + created.id + ", but ID write-back failed. Restore the ID before importing again. " + error.message);
   }
 }
-
 /**
  * Validates rows in columns A–F and skips every occurrence of a duplicate event ID.
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
  * @see https://developers.google.com/calendar/api/v3/reference/events
+ * @preserve
  */
 function importRows_(result) {
   const { sheet, calendarId, timeZone, columns } = syncContext_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
   const events = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
-
-  // Count IDs before writing so even the first occurrence of a duplicate is skipped.
-  const idCounts = new Map();
+  const idCounts = /* @__PURE__ */ new Map();
   for (const shift of events) {
     const id = String(shift[columns.id] ?? "").trim();
     if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
   }
-
   for (const [index, shift] of events.entries()) {
     if (shift.every(isBlankCell_)) continue;
     const rowNumber = index + 2;
@@ -226,46 +229,44 @@ function importRows_(result) {
     const startTime = shift[columns.start];
     const endTime = shift[columns.end];
     const color = shift[columns.color];
-
     const errors = [];
     if (eventID !== eventID.trim()) errors.push("id contains surrounding whitespace");
-    if (idCounts.get(eventID.trim()) > 1) errors.push("duplicate id");
+    if ((idCounts.get(eventID.trim()) ?? 0) > 1) errors.push("duplicate id");
     if (isBlankCell_(title)) errors.push("title is required");
-    if (!isValidDate_(startTime)) errors.push("start must be a valid date");
-    if (!isValidDate_(endTime)) errors.push("end must be a valid date");
-    if (isValidDate_(startTime) && isValidDate_(endTime) && endTime <= startTime) {
+    const validStart = isValidDate_(startTime);
+    const validEnd = isValidDate_(endTime);
+    if (!validStart) errors.push("start must be a valid date");
+    if (!validEnd) errors.push("end must be a valid date");
+    if (validStart && validEnd && endTime <= startTime) {
       errors.push("end must be after start");
     }
     if (!isBlankCell_(color) && !/^(?:[1-9]|10|11)$/.test(String(color))) {
       errors.push("color must be an ID from 1 to 11");
     }
-    if (errors.length) {
+    if (errors.length || !validStart || !validEnd) {
       result.skipped++;
       result.details.push("Row " + rowNumber + ": " + errors.join(", "));
       for (const message of errors) console.error("Row " + rowNumber + ": " + message);
       continue;
     }
-
     const event = {
       summary: String(title),
       description: String(shift[columns.description] ?? ""),
       start: { dateTime: startTime.toISOString(), timeZone },
-      end: { dateTime: endTime.toISOString(), timeZone },
+      end: { dateTime: endTime.toISOString(), timeZone }
     };
     if (!isBlankCell_(color)) event.colorId = String(color);
-
     if (!eventID) {
       insertAndSaveId_(event, calendarId, sheet, rowNumber, columns.id + 1, result);
       continue;
     }
-
     updateEvent_(event, calendarId, eventID, rowNumber, result);
   }
 }
-
 /**
  * Patches only managed fields and preserves the row ID if the update fails.
  * @see https://developers.google.com/calendar/api/v3/reference/events/patch
+ * @preserve
  */
 function updateEvent_(event, calendarId, eventID, rowNumber, result) {
   try {
@@ -276,7 +277,8 @@ function updateEvent_(event, calendarId, eventID, rowNumber, result) {
     }
     Calendar.Events.patch(event, calendarId, eventID);
     result.updated++;
-  } catch (error) {
+  } catch (cause) {
+    const error = cause;
     const message = String(error?.message || error);
     const code = Number(error?.details?.code || error?.code);
     let reason = "update failed";
@@ -289,10 +291,10 @@ function updateEvent_(event, calendarId, eventID, rowNumber, result) {
     recordIssue_(result, "failed", detail + ". Check the ID and calendar access.", detail + " — " + message);
   }
 }
-
 /**
  * Returns a reason to skip the event, or an empty string for a supported timed event.
  * @see https://developers.google.com/calendar/api/v3/reference/events
+ * @preserve
  */
 function unsupportedReason_(event) {
   if (event.status === "cancelled") return "cancelled event";
@@ -304,11 +306,11 @@ function unsupportedReason_(event) {
   if (!event.start?.dateTime || !event.end?.dateTime) return "event without start or end time";
   return "";
 }
-
 /**
  * Verifies the exact Calendar API event ID before editing. An iCalUID cannot replace this ID.
  * @see https://developers.google.com/calendar/api/v3/reference/events/get
  * @see https://developers.google.com/calendar/api/v3/reference/events
+ * @preserve
  */
 function checkUpdateTarget_(calendarId, id) {
   const target = Calendar.Events.get(calendarId, id);
@@ -317,19 +319,19 @@ function checkUpdateTarget_(calendarId, id) {
   }
   return unsupportedReason_(target);
 }
-
 /**
  * Appends unseen calendar events in the configured date range to columns A–F.
  * @see https://developers.google.com/calendar/api/v3/reference/events/list
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range#setValues(Object)
+ * @preserve
  */
 function exportCalendarEventsToSheet() {
   runSync_("Export", exportEvents_);
 }
-
 /**
  * Collects supported events from every result page before writing to the sheet.
  * @see https://developers.google.com/calendar/api/v3/reference/events/list
+ * @preserve
  */
 function exportEvents_(result) {
   const { sheet, calendarId, columns, from, to } = syncContext_();
@@ -337,7 +339,7 @@ function exportEvents_(result) {
     timeMin: from.toISOString(),
     timeMax: to.toISOString(),
     singleEvents: true,
-    orderBy: "startTime",
+    orderBy: "startTime"
   };
   const data = [];
   do {
@@ -363,15 +365,11 @@ function exportEvents_(result) {
     }
     query.pageToken = page.nextPageToken;
   } while (query.pageToken);
-
-  // Wait for every page so a failed request cannot leave a partial export.
   if (!data.length) return;
-  // Read the latest sheet rows and append under the same lock used by imports.
   try {
     withDocumentLock_(() => appendNewEvents_(sheet, columns, data, result));
     result.exported = result.pending || 0;
   } catch (error) {
-    // A spreadsheet error can surface during flush, after setValues returned.
     if (result.pending) {
       result.failed = result.pending;
       const message = "Could not confirm " + result.pending + " appended rows. Check the sheet before retrying.";
@@ -381,58 +379,54 @@ function exportEvents_(result) {
     throw error;
   }
 }
-
 /**
  * Escapes leading equals signs and apostrophes so Sheets preserves the original text.
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ * @preserve
  */
 function literalCell_(value) {
   return typeof value === "string" && /^[=']/.test(value) ? "'" + value : value;
 }
-
 /**
  * Appends unique unseen IDs and reports differences without replacing existing rows.
  * @see https://developers.google.com/apps-script/reference/spreadsheet/range
+ * @preserve
  */
 function appendNewEvents_(sheet, columns, data, result) {
   const lastRow = Math.max(1, sheet.getLastRow());
   const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 6).getValues() : [];
-  const byId = new Map();
+  const byId = /* @__PURE__ */ new Map();
   existing.forEach((row, index) => {
     const id = String(row[columns.id] ?? "").trim();
     if (!id) return;
-    if (!byId.has(id)) byId.set(id, []);
-    byId.get(id).push(index + 2);
+    const matches = byId.get(id) ?? [];
+    matches.push(index + 2);
+    byId.set(id, matches);
   });
-
-  const counts = new Map();
+  const counts = /* @__PURE__ */ new Map();
   for (const row of data) {
-    const id = row[columns.id];
+    const id = String(row[columns.id]);
     counts.set(id, (counts.get(id) || 0) + 1);
   }
-
   const pending = [];
   for (const row of data) {
-    const id = row[columns.id];
+    const id = String(row[columns.id]);
     const matches = byId.get(id) || [];
-    if (counts.get(id) > 1) {
+    if ((counts.get(id) ?? 0) > 1) {
       recordIssue_(result, "skipped", "Duplicate Calendar result for ID " + id + ". Check the event before exporting.");
     } else if (matches.length > 1) {
       recordIssue_(result, "skipped", "Rows " + matches.join(", ") + ": duplicate ID " + id + ". Resolve duplicate rows.");
     } else if (matches.length === 1) {
       const rowNumber = matches[0];
       const current = existing[rowNumber - 2];
-      const differences = Object.keys(columns).filter(field => {
+      const differences = Object.keys(columns).filter((field) => {
         const index = columns[field];
         const value = current[index];
         const expected = row[index];
-        return expected instanceof Date
-          ? !isValidDate_(value) || value.getTime() !== expected.getTime()
-          : String(value) !== String(expected);
+        return expected instanceof Date ? !isValidDate_(value) || value.getTime() !== expected.getTime() : String(value) !== String(expected);
       });
       if (differences.length) {
-        recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + id + "): compare " +
-          differences.join(", ") + " with Calendar before importing.");
+        recordIssue_(result, "skipped", "Row " + rowNumber + " (ID " + id + "): compare " + differences.join(", ") + " with Calendar before importing.");
       } else {
         result.skipped++;
       }
@@ -440,7 +434,6 @@ function appendNewEvents_(sheet, columns, data, result) {
       pending.push(row.map(literalCell_));
     }
   }
-
   if (!pending.length) return;
   result.pending = pending.length;
   const capacity = sheet.getMaxRows();
@@ -448,26 +441,21 @@ function appendNewEvents_(sheet, columns, data, result) {
   if (required > capacity) sheet.insertRowsAfter(capacity, required - capacity);
   sheet.getRange(lastRow + 1, 1, pending.length, 6).setValues(pending);
 }
-
 /**
  * Adds the synchronization menu when an editor opens the spreadsheet.
  * @see https://developers.google.com/apps-script/guides/menus
+ * @preserve
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
-  ui.createMenu("Sync Data with Calendar")
-    .addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet")
-    .addItem("Import Data from Sheet to Calendar", "createorUpdateEvents")
-    .addSeparator()
-    .addSubMenu(
-      ui.createMenu("About").addItem("Documentation", "showDocumentation")
-    )
-    .addToUi();
+  ui.createMenu("Sync Data with Calendar").addItem("Export Calendar Events to Sheet", "exportCalendarEventsToSheet").addItem("Import Data from Sheet to Calendar", "createorUpdateEvents").addSeparator().addSubMenu(
+    ui.createMenu("About").addItem("Documentation", "showDocumentation")
+  ).addToUi();
 }
-
 /**
  * Opens a dialog with a link to the project documentation.
  * @see https://developers.google.com/apps-script/guides/dialogs
+ * @preserve
  */
 function showDocumentation() {
   var htmlOutput = HtmlService.createHtmlOutput(
@@ -476,10 +464,10 @@ function showDocumentation() {
   var ui = SpreadsheetApp.getUi();
   ui.showModalDialog(htmlOutput, "Documentation");
 }
-
 /**
  * Calls the HTML service client API to close a dialog when run in the browser.
  * @see https://developers.google.com/apps-script/guides/html/reference/host
+ * @preserve
  */
 function closeDialog() {
   google.script.host.close();
