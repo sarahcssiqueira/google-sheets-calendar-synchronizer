@@ -27,12 +27,21 @@ installation in the [README](../README.md) still works without clasp.
    // sync-development YOUR_SCRIPT_ID
    ```
 
-4. Set the same ID in the local shell. Keep clasp credentials in the home
-   directory. Never check credentials or project identifiers into Git.
+4. Copy the [example](../.env.example) once from the repository root.
 
    ```sh
-   export DEV_SCRIPT_ID='YOUR_SCRIPT_ID'
+   cp .env.example .env
    ```
+
+5. In `.env`, set `DEV_SCRIPT_ID` to the ID in the marker and `DEV_CALENDAR_ID`
+   to your private test calendar ID. Quote tab names containing spaces or `#`.
+   Blank optional fields keep the build defaults. For example, use
+   `DEV_SHEET_NAME="Events"` for the README test tab.
+
+Git ignores `.env`. Keep credentials in clasp. The development script's editors
+can see the configured calendar ID and settings. The helper uses the local file
+when present. Without it, the original shell variable `DEV_SCRIPT_ID` selects
+the target and you must edit `SYNC_CONFIG` manually after each push.
 
 ## Rebuild and push
 
@@ -43,15 +52,16 @@ npm run test:build && node scripts/push-dev.cjs
 ```
 
 Each push **replaces all code in the marked main file**, including any manual
-configuration. Avoid concurrent edits. The helper clones into a temporary directory,
+configuration. The helper applies your local settings at the end of the uploaded
+script on every push. Both `main.js` and `dist/main.js` stay unchanged.
+Avoid concurrent edits. The helper clones into a temporary directory,
 checks the script ID and matching first-line marker, rejects additional files,
 keeps the existing manifest and pushes the generated JavaScript with the marker.
 Only that script project is updated. The temporary checkout is removed afterwards.
 
 ## Verify
 
-- In the development editor, set `SYNC_CONFIG` for a private test calendar and
-  tab. Save, reload the spreadsheet and run both menu actions following
+- Reload the development spreadsheet and run both menu actions following
   [Verify the installation](../README.md#verify-the-installation).
 - Confirm the official template is unchanged. Check `git status --short` for
   unintended local files. The build output should be ignored.

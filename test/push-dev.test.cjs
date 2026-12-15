@@ -46,3 +46,44 @@ test("clasp rejects missing IDs, mismatched targets, unmarked copies and extra f
     assert.deepEqual(fixture.calls, [["clasp", "clone-script", "sandbox"]]);
   }
 });
+
+test("a development push applies only the allowed .env settings to the uploaded copy", (t) => {
+  const { mkdtempSync, rmSync } = require("node:fs");
+  const dir = mkdtempSync(join(require("node:os").tmpdir(), "sync-settings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, ".env");
+  const artifact = join(dir, "main.js");
+  const source = 'const SYNC_CONFIG = { timeZone: "UTC" };';
+  writeFileSync(artifact, source);
+  writeFileSync(file, [
+    "DEV_SCRIPT_ID=sandbox",
+    "DEV_CALENDAR_ID=test@example.com",
+    'DEV_SHEET_NAME="Events #1"',
+    "DEV_TIME_ZONE=",
+    "DEV_START_DATE=2026-01-01",
+    "DEV_END_DATE=2027-01-01",
+    "UNRELATED=private-value",
+  ].join("\n"));
+  const { id, config } = pushDev.developmentSettings(file);
+  let uploaded;
+  pushDev(id, artifact, (command, args, { cwd }) => {
+    if (args[0] === "clone-script") {
+      writeFileSync(join(cwd, ".clasp.json"), '{"scriptId":"sandbox"}');
+      writeFileSync(join(cwd, "appsscript.json"), "{}");
+      writeFileSync(join(cwd, "main.js"), "// sync-development sandbox");
+    } else {
+      uploaded = readFileSync(join(cwd, "main.js"), "utf8");
+    }
+  }, config);
+  assert.equal(readFileSync(artifact, "utf8"), source);
+  assert.doesNotMatch(uploaded, /private-value/);
+  const result = require("node:vm").runInNewContext(uploaded + "\nSYNC_CONFIG");
+  assert.deepEqual({ ...result }, {
+    calendarId: "test@example.com", sheetName: "Events #1", timeZone: "UTC",
+    startDate: "2026-01-01", endDate: "2027-01-01",
+  });
+});
+
+test("the unconfigured example cannot trigger a development push", () => {
+  assert.throws(() => pushDev.developmentSettings(join(__dirname, "../.env.example")), /DEV_CALENDAR_ID/);
+});
