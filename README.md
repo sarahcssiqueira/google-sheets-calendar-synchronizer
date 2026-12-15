@@ -3,105 +3,135 @@
 [![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
 [![Release Version](https://img.shields.io/github/release/sarahcssiqueira/google-sheets-calendar-synchronizer.svg)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Support Level](https://img.shields.io/badge/support-may_take_time-yellow.svg)](#support-level)
 
-[Google Sheets](https://www.google.com/sheets/about/) & [Google Calendar](https://workspace.google.com/products/calendar/) Synchronizer helps us to enhance our productivity connecting these two amazing Google tools.
+Use **Sync Data with Calendar** in Google Sheets to import rows into Google Calendar
+or append events to a sheet. Each action runs manually against one calendar and one
+tab. Changes and deletions do not propagate automatically.
 
-## Requirements
+## Install in a disposable spreadsheet first
 
-- Google Account
-- Some JavaScript Knowledge
-- Google Spreadsheets and Google Calendar familiarity
+1. In Google Calendar, create a private test calendar. Open its **Settings and sharing**
+   and copy the **Calendar ID** under **Integrate calendar**. Use an account that can
+   read and edit events. Leave guests off test events.
+2. Create a Google spreadsheet you can edit. Name the tab `Events`. In row 1 enter
+   the six headers below. Format C and D as **Date time**. Check the spreadsheet
+   time zone under **File → Settings** so the displayed times match your intent.
+3. From that spreadsheet, open **Extensions → Apps Script**. Paste the complete
+   [main.js](main.js) into the bound script, replacing the starter code. Do not
+   copy the tests. Save the project.
+4. In the editor, click **+** next to **Services**. Select **Google Calendar API**,
+   version **v3**, keep the identifier `Calendar` and click **Add**. If you attached a
+   standard Google Cloud project, also enable **Google Calendar API** in that project.
+   The default project handles this automatically. See Google's
+   [advanced services guide](https://developers.google.com/apps-script/guides/services/advanced).
+5. Edit `SYNC_CONFIG` as described below, save and reload the spreadsheet. Select
+   the configured tab, then choose an action under **Sync Data with Calendar**.
+   Review the [authorization request](https://developers.google.com/apps-script/guides/services/authorization)
+   for spreadsheet and calendar access. Use the intended account. If authorization
+   interrupts the run, check the sheet and calendar before repeating it.
 
-## Usage
+![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
 
-- Log in to your Google Account;
-- Create a Spreadsheet;
-- Go to the tab Extensions > Apps Script menu;
+### Configuration
 
-![Google Scripts editor](screenshots/access-google-script-editor.png)
+| Setting | Value |
+| --- | --- |
+| `calendarId` | The exact ID from Calendar settings. Replace `YOUR CALENDAR ID`. |
+| `sheetName` | The active tab name, for example `Events`. The spreadsheet file title is separate. |
+| `timeZone` | An IANA name such as `America/Sao_Paulo`. The script leaves spreadsheet settings unchanged. |
+| `startDate`, `endDate` | Export window in `YYYY-MM-DD`. Start midnight is inclusive and end midnight exclusive in the configured zone. For all of 2026 use `2026-01-01` and `2027-01-01`. |
+| `columns` | Keep the default mapping below or assign each index 0–5 exactly once. |
 
-- In the Google App Scripts editor copy and paste the code in the [main.js](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/blob/master/main.js) file of this repository;
-- Enable the advanced Calendar service in Apps Script for both import and export.
-- Edit `SYNC_CONFIG` at the top of the script before running either action.
+Both actions validate the settings and active tab. **Import reads all populated
+rows below the header, even outside the export window.** Neither action writes
+to columns G onward.
 
-### Synchronization settings
+### Sheet layout
 
-Set `calendarId` to an accessible calendar ID and `sheetName` to the exact tab name.
-Select that tab before using the menu. Both actions stop if the active tab differs
-or the settings are invalid.
+| Column | Field | Import behavior |
+| --- | --- | --- |
+| A | Event ID | Leave blank only to create. The script saves the returned Calendar API ID here. Keep it unique, exact and free of surrounding spaces. |
+| B | Title | Required. Whitespace alone is invalid. |
+| C | Start | A Sheets date and time value. |
+| D | End | A Sheets date and time strictly later than the start. |
+| E | Description | Blank clears the description on update. |
+| F | Color | Optional [event color ID](https://developers.google.com/apps-script/reference/calendar/event-color) from 1 to 11. Blank preserves an existing color or uses the calendar default on creation. |
 
-Set `timeZone` to an IANA name such as `America/Sao_Paulo`. Export uses local
-midnight on `startDate` (inclusive) through midnight on `endDate` (exclusive).
-For all of 2026, use `2026-01-01` and `2027-01-01`. Import reads all data rows
-after the header regardless of the export window.
+Both directions support ordinary timed events. Recurring series and instances,
+all-day events and special types such as birthdays and focus time are skipped.
 
-By default A–F contain event ID, title, start, end, description and color.
-To reorder fields, use each index from 0 (A) to 5 (F) once in `columns`.
-Both actions leave columns G onward untouched.
+## Choose a direction
 
-### Safe export
+### Export Calendar Events to Sheet
 
-Export appends unseen Calendar IDs in A–F below the last populated row, including
-rows with formulas or notes in other columns. Leave row 1 for headers. Repeated
-exports skip identical matches. If an ID is ambiguous or the values differ,
-check the execution log and reconcile the differences before importing.
-Export never changes existing rows, including drafts and events outside the window.
-Titles and descriptions beginning with `=` are stored as literal text.
+Export reads all result pages and appends unseen IDs below the last populated
+row. It preserves drafts, formulas, notes in other columns and rows absent from
+the results. Empty results leave the sheet unchanged. Titles and descriptions
+starting with `=` are written as text.
 
-### Import validation
+Identical matches count as skipped. If an ID is ambiguous or values differ, export
+leaves the existing rows alone. Compare the reported fields with Calendar **before
+importing**. Copy the desired Calendar values to the sheet or keep the sheet values
+if you intend to apply them to Calendar. Resolve duplicate IDs manually.
 
-Each nonempty row needs a title and two date cells with the end later than the
-start. Description and color are optional. For color, use a
-[Calendar event color ID](https://developers.google.com/apps-script/reference/calendar/event-color)
-from 1 to 11. Leave the ID blank for a new event. An existing ID must appear
-only once and have no surrounding whitespace.
+### Import Data from Sheet to Calendar
 
-Import skips all rows sharing a duplicate ID, even the first occurrence. Check
-the Apps Script execution log for each invalid row number and field. Empty rows
-are ignored and valid rows continue to sync.
+Import ignores empty rows, skips invalid rows and skips every occurrence of a
+duplicate ID. A new event gets its ID saved immediately in the source row.
+A later import uses that ID to update the same event. Import patches the title,
+start, end, description and any supplied color. It leaves attendees, reminders,
+location and other unmanaged fields out of the request.
 
-### Supported edits
+A failed lookup or update keeps the ID intact. The script never recreates a missing
+event from a populated ID. **Clearing an ID can create a duplicate.**
 
-Both directions skip all-day events, recurring series and instances, and special
-event types such as birthdays, out-of-office entries and focus time. The execution
-log identifies skipped events. Only ordinary timed events are supported.
+### Read the result
 
-When updating an event, import patches the title, start, end and description.
-An empty description clears the existing description. A blank color preserves
-the current color on update and uses the calendar default on creation. Supplying
-a color ID sets that color. The patch omits attendees, location, reminders and
-other fields outside the sheet.
+Each run shows one summary. Import counts created and updated events. Export
+counts appended rows. Skipped items may include unchanged matches, unsupported
+events or conflicts. Failed items need attention. A stopped run can include
+earlier successful writes. Check **Apps Script → Executions** for the full log,
+including details beyond the first ten messages.
 
-### Saving new event IDs
+| Problem | What to do |
+| --- | --- |
+| ID save failed | The event counts as created. Restore the reported ID in the indicated row before importing again. |
+| Missing response ID or interrupted insert | Check Calendar for the event first. Export to a clean tab to recover its exact ID before retrying. |
+| Missing event or access denied | Check the calendar ID, event ID and account permissions. Keep the original ID while investigating. |
+| Menu missing or function not found | Save the bound script, reload the spreadsheet and select the configured tab. Check for older copies of `onOpen`. |
+| Calendar is not defined | Add the advanced Calendar service with the identifier `Calendar`. |
+| Date or duration error | Check the reported row number, column mapping, underlying date values and times, including the day for overnight events. |
+| Spreadsheet locked | Let the other operation finish and check its results before retrying. |
 
-Only one import can read and update the spreadsheet at a time. When a row has
-no ID, the import creates an event and immediately saves its Calendar ID in
-that row's ID cell (column A by default). The next import updates that event.
+## Upgrade an existing sheet
 
-Check the Apps Script execution log after a failure. If Calendar created the
-event but Sheets could not save its ID, copy the logged ID into the indicated
-row before importing again. If the response lacked an ID or the run stopped
-unexpectedly, check Calendar first to avoid creating a duplicate.
+1. Back up the sheet, bound script and `SYNC_CONFIG`. Keep the same calendar for
+   rows that already have IDs. Test the new version on disposable data first.
+2. Replace the old script with [main.js](main.js), restore the settings, confirm
+   the advanced service is enabled, save and reload. Review any permission changes.
+3. Older versions may have stored truncated iCalUIDs. To reconcile them, point
+   `sheetName` at a new empty tab with headers, select it and export the relevant
+   date range. Verify matches manually before copying exact API IDs back. Restore
+   the original tab setting and select that tab. There is no automatic migration.
 
-### Failed updates
+## Verify the installation
 
-A populated event ID only permits an update. If Calendar rejects it, the import
-keeps the ID, logs the row number, ID and error in Apps Script, and continues
-with the next row. Check the calendar, event ID and permissions before running
-the import again. Clearing the ID requests a new event and can create a duplicate.
+Use the private test calendar and an empty test tab. Choose dates inside the window.
 
-### Calendar event IDs
-
-Keep the exact Calendar API `id` exported to the sheet. Import checks each populated
-ID before updating it. Recurring series and instances are skipped in both directions.
-If an old sheet contains truncated iCalUIDs, review the row errors in the Apps Script
-execution log. Export to a separate tab and verify each match before copying its API
-ID back. Clearing an ID requests creation of a new event.
+1. Enter a title, start and end in B2–D2. Import twice. Expect one creation with
+   an ID in A2, then one update with the same ID and one event in Calendar.
+2. Create a second ordinary timed event in Calendar titled `=1+1`. Export twice.
+   Expect one appended row, then no new rows. The title should display as `=1+1`.
+   In a spare cell, `=ISFORMULA(B3)` should return `FALSE`.
+3. Change the second title in Calendar and export again. Confirm a conflict is
+   reported and the sheet title stays unchanged. Reconcile the title before import.
+4. Add a valid timed row with an invented, unused ID such as `deadbeef12345`.
+   Import and confirm the summary identifies that row, its ID remains intact
+   and no replacement event appears. Check the execution log for details.
 
 ### Sample Spreadsheet
 
-That's a sample of a [spreadsheet already correctly formatted](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) to work with the following script.
+See the [sample spreadsheet](https://docs.google.com/spreadsheets/d/1SO8Ealz15EUsJdb51sZYLiMsokyFSk0OQNZXXusKyvU/edit?usp=sharing) for the layout. Use a private copy and check its IDs before importing.
 
 ## Local tests
 
