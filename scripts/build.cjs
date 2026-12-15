@@ -4,7 +4,7 @@ const { readFileSync, mkdirSync, writeFileSync } = require("node:fs");
 const { transformSync } = require("esbuild");
 
 const read = name => readFileSync("src/" + name, "utf8").replaceAll("\r\n", "\n");
-const source = ["main.ts", "settings.ts", "panel.ts"].map(read).join("\n");
+const source = ["main.ts", "settings.ts", "rows.ts", "panel.ts"].map(read).join("\n");
 const { code } = transformSync(source, {
   loader: "ts", target: "es2020", charset: "utf8", legalComments: "inline",
   tsconfigRaw: { compilerOptions: { alwaysStrict: true } },

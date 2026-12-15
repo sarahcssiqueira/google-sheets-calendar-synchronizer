@@ -511,6 +511,7 @@ function onOpen() {
     .addItem("Import Data from Sheet to Calendar", "createorUpdateEvents")
     .addSeparator()
     .addItem("Sync settings", "showSyncSettings")
+    .addItem("Create event template", "createSyncTemplate")
     .addSeparator()
     .addSubMenu(
       ui.createMenu("About").addItem("Documentation", "showDocumentation")
