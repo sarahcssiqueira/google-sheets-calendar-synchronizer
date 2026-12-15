@@ -6,9 +6,7 @@
     "module": "ESNext",
     "moduleDetection": "legacy",
     "strict": true,
-    "allowJs": true,
-    "checkJs": false,
     "noEmit": true
   },
-  "include": ["main.js", "src/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }
