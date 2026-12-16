@@ -1,22 +1,46 @@
 # Google Sheets & Google Calendar Synchronizer
 
-[![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
-[![Release Version](https://img.shields.io/github/release/sarahcssiqueira/google-sheets-calendar-synchronizer.svg)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases/latest)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-blue)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-Use **Sync Data with Calendar** in Google Sheets to import rows into Google Calendar
-or append events to a sheet. Each action runs manually against one calendar and one
-tab. Changes and deletions do not propagate automatically.
+Create and update Google Calendar events in bulk from Google Sheets, or bring
+events from Calendar into a spreadsheet for review.
+
+## Features
+
+Use the **Sync Data with Calendar** menu in Google Sheets to:
+
+- **Import to Calendar** from selected rows or an entire tab.
+- **Export to Sheets** for a date range. Export appends new events and reports
+  differences without overwriting existing rows.
+- **Set up a tab** with a ready-to-use template and choose a calendar, time zone
+  and export dates in the sidebar.
+- **Review results** after each run and optionally track the last sync per row.
+
+## Before you sync
+
+Each run is manual and connects one tab to one calendar. Deleting a row does
+not delete the event. Only ordinary timed events are supported. All-day events,
+recurring events and special event types are skipped.
+
+**Review rows before importing.** Sheet values can overwrite changes made in
+Calendar. A full import includes hidden rows and dates outside the export window.
+Start with [one selected row](#create-your-first-event).
 
 ## Install in a disposable spreadsheet first
+
+Open [GitHub Releases](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases),
+choose a version (including a pre-release if you want the beta) and download
+**main.js** under **Assets**. The file includes the sidebar. Skip the source
+archives. You don't need Node.js, npm, clasp or the Apps Script **Deploy** button.
 
 1. Create a private test calendar in Google Calendar. Use an account that can
    read and edit events. Leave guests off test events.
 2. Create a Google spreadsheet you can edit. Check its time zone under
    **File → Settings** so displayed times match your intent.
-3. From that spreadsheet, open **Extensions → Apps Script**. Paste the complete
-   [main.js](main.js) into the bound script, replacing the starter code. Do not
-   copy the tests. Save the project.
+3. From that spreadsheet, open **Extensions → Apps Script**. Open the downloaded
+   `main.js` in a text editor. Copy its entire contents, replace the starter code
+   in Apps Script and save the project.
 4. In the editor, click **+** next to **Services**. Select **Google Calendar API**,
    version **v3**, keep the identifier `Calendar` and click **Add**. If you attached a
    standard Google Cloud project, also enable **Google Calendar API** in that project.
@@ -28,21 +52,42 @@ tab. Changes and deletions do not propagate automatically.
    Review the [authorization request](https://developers.google.com/apps-script/guides/services/authorization)
    for spreadsheet and calendar access. Use the intended account. If authorization
    interrupts the run, check the sheet and calendar before repeating it.
-
 6. Before entering data, open **Sync settings**, select the test calendar
    by name and ID, check the time zone and date range, then click **Save**.
-   The sidebar is included in `main.js`. No extra HTML files are needed.
 
 ![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
+
+## Create your first event
+
+On the new template tab, leave **A2 (Event ID) empty**. Enter a title in B2
+and dates with times in C2 and D2. For example, use tomorrow's date in both
+cells with a start time of 10:00 and an end time of 11:00.
+
+1. Select **B2:D2** and choose **Sync Data with Calendar → Import selected rows to Calendar**.
+2. Check that the event appears on your test calendar and that A2 now contains
+   its Calendar ID. If A2 is still empty, [check the result](#read-the-result)
+   before retrying.
+3. Change the title in B2, select **B2:D2** and repeat the same command.
+   Confirm that the original event changed and A2 still contains the same ID.
+
+**Keep the generated ID.** A row number is not a Calendar ID. Clearing an
+existing ID tells the next import to create another event.
+
+## Configuration and permissions
 
 ### Shared tab settings
 
 All editors share the saved calendar ID, export window, time zone and status
 option for a tab. The script uses [document properties](https://developers.google.com/apps-script/reference/properties/properties-service)
-keyed by tab ID, so renaming a configured tab preserves its settings. Each
-editor needs their own Calendar access. Readers can export to the sheet.
-Calendar imports require writer or owner access. Reopen the sidebar after
-switching tabs or after another editor changes the settings.
+keyed by tab ID, so renaming a configured tab preserves its settings. Reopen the
+sidebar after switching tabs or after another editor changes the settings.
+
+Each person running the script needs edit access to the spreadsheet and their
+own Calendar permissions. Calendar read access is enough to export events to
+the sheet. Importing requires writer or owner access to the calendar.
+
+**Check sharing before exporting.** Anyone who can read the spreadsheet can
+see exported titles and descriptions, even without access to the calendar.
 
 **Save** changes defaults. **Cancel** discards unsaved changes. **Reset shared
 settings** removes only this tab's preferences. Manual defaults apply again
@@ -64,10 +109,6 @@ Saved sidebar settings take precedence. The column mapping remains global.
 | `timeZone` | An IANA name such as `America/Sao_Paulo`. The script leaves spreadsheet settings unchanged. |
 | `startDate`, `endDate` | Export window in `YYYY-MM-DD`. Start midnight is inclusive and end midnight exclusive in the configured zone. For all of 2026 use `2026-01-01` and `2027-01-01`. |
 | `columns` | Keep the default mapping below or assign each index 0–5 exactly once. |
-
-**Import Data from Sheet to Calendar** processes all populated rows below the
-header, including hidden rows and events outside the export window. Only the
-optional status feature writes outside A–F.
 
 ### Sheet layout
 
@@ -104,6 +145,10 @@ importing**. Copy the desired Calendar values to the sheet or keep the sheet val
 if you intend to apply them to Calendar. Resolve duplicate IDs manually.
 
 ### Import Data from Sheet to Calendar
+
+**Import Data from Sheet to Calendar** processes all populated rows below the
+header, including hidden rows and events outside the export window. Only the
+optional status feature writes outside A–F.
 
 Import ignores empty rows, skips invalid rows and skips every occurrence of a
 duplicate ID. A new event gets its ID saved immediately in the source row.
@@ -152,7 +197,8 @@ including details beyond the first ten messages.
 
 1. Back up the sheet, bound script and `SYNC_CONFIG`. Keep the same calendar for
    rows that already have IDs. Test the new version on disposable data first.
-2. Replace the old script with [main.js](main.js), restore the settings, confirm
+2. Download `main.js` from the [release assets](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases).
+   Replace the old script with its contents, restore the settings, confirm
    the advanced service is enabled, save and reload. Review any permission changes.
 3. Older versions may have stored truncated iCalUIDs. To reconcile them, point
    `sheetName` at a new empty tab with headers, select it and export the relevant
