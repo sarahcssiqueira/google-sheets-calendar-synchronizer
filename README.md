@@ -67,6 +67,13 @@ archives. You don't need Node.js, npm, clasp or the Apps Script **Deploy** butto
 
 ![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
 
+<details>
+<summary>See the Sync settings sidebar</summary>
+
+<img src="screenshots/sync-settings.png" width="320" alt="Sync settings for the Events tab with the demo calendar, São Paulo time zone and a custom January 2027 export window">
+
+</details>
+
 ## Create your first event
 
 On the new template tab, leave **A2 (Event ID) empty**. Enter a title in B2
