@@ -2,7 +2,7 @@
 
 [![Project Status: WIP – Initial development is in progress, but there has not yet been a stable, usable release suitable for the public.](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
 [![Release Version](https://img.shields.io/github/release/sarahcssiqueira/google-sheets-calendar-synchronizer.svg)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 Use **Sync Data with Calendar** in Google Sheets to import rows into Google Calendar
 or append events to a sheet. Each action runs manually against one calendar and one
@@ -229,4 +229,18 @@ The [bound script](https://developers.google.com/apps-script/guides/bound) adds 
 
 ## License
 
-This project is licensed under the [MIT](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/blob/master/LICENSE) license.
+Copyright (C) 2023–2026 Sarah Siqueira.
+
+Google Sheets & Google Calendar Synchronizer is free software. You may redistribute
+and modify it under the [GNU General Public License](LICENSE) as published by
+the Free Software Foundation, either version 3 of the License or, at your option,
+any later version (`GPL-3.0-or-later`). It comes without warranty.
+
+Commercial use and resale are allowed. If you distribute a modified version,
+keep the required notices, identify your changes and their dates, and license
+the covered work under the GPL. When distributing compiled code, provide
+corresponding source under the terms of the license.
+
+Each release links to the matching TypeScript, sidebar, build scripts and
+[build instructions](docs/build.md). The standalone `main.js` includes the
+license text. Copies previously distributed under MIT retain their MIT permissions.
