@@ -13,5 +13,6 @@
     "@types/google-apps-script": "^2.0.19",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
-  }
+  },
+  "license": "GPL-3.0-or-later"
 }

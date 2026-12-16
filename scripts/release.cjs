@@ -13,6 +13,8 @@ function releaseNotes(tag, repo) {
     "Paste it into **Extensions → Apps Script** and follow the [setup guide](" + files +
       "/README.md#install-in-a-disposable-spreadsheet-first). The sidebar is included. Skip the source archives.",
     "[Upgrade an existing sheet](" + files + "/README.md#upgrade-an-existing-sheet) · [All releases](" + url + "/releases)",
+    "[Corresponding source (ZIP)](" + url + "/archive/refs/tags/" + tag + ".zip) · " +
+      "[Build instructions](" + files + "/docs/build.md) · [GPL-3.0-or-later](" + files + "/LICENSE)",
     tag.includes("-") ? "Prerelease. Start with a disposable spreadsheet and a private test calendar." : "",
   ].join("\n\n");
 }
