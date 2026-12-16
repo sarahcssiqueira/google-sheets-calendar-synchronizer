@@ -277,7 +277,13 @@ The [bound script](https://developers.google.com/apps-script/guides/bound) adds 
 
 ## Further reading
 
-- [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive ](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
+### Project posts on DEV
+
+- [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
+- **Coming soon** — A follow-up post about the synchronizer.
+
+### Other tutorials
+
 - [G Suite Pro Tips](https://workspace.google.com/blog/productivity-collaboration/g-suite-pro-tip-how-to-automatically-add-a-schedule-from-google-sheets-into-calendar)
 - [Google Sheets - Use Apps Script to Create Google Calendar Events Automatically](https://www.youtube.com/watch?v=FxxPq2wXcK4)
 
