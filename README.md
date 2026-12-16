@@ -1,10 +1,20 @@
 # Google Sheets & Google Calendar Synchronizer
 
-[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-blue)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/sarahcssiqueira/google-sheets-calendar-synchronizer?logo=github&color=8b5cf6)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases)
+[![CI on master](https://img.shields.io/github/actions/workflow/status/sarahcssiqueira/google-sheets-calendar-synchronizer/ci.yml?branch=master&logo=githubactions&logoColor=white&label=CI)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-f472b6)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/sarahcssiqueira/google-sheets-calendar-synchronizer?style=social)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/sarahcssiqueira/google-sheets-calendar-synchronizer?style=social)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/forks)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Google Sheets](https://img.shields.io/badge/Google%20Sheets-34A853?logo=googlesheets&logoColor=white)
+![Google Calendar](https://img.shields.io/badge/Google%20Calendar-4285F4?logo=googlecalendar&logoColor=white)
+![Google Apps Script](https://img.shields.io/badge/Apps%20Script-FBBC04?logo=googleappsscript&logoColor=white)
 
 Create and update Google Calendar events in bulk from Google Sheets, or bring
 events from Calendar into a spreadsheet for review.
+
+![Six events ready to import from Google Sheets, with blank Event ID cells and a color for each event](screenshots/event-template.png)
 
 ## Features
 
@@ -56,6 +66,10 @@ archives. You don't need Node.js, npm, clasp or the Apps Script **Deploy** butto
    by name and ID, check the time zone and date range, then click **Save**.
 
 ![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
+
+**Sync settings sidebar**
+
+<img src="screenshots/sync-settings.png" width="320" alt="Sync settings for the Events tab with the demo calendar, São Paulo time zone and a custom January 2027 export window">
 
 ## Create your first event
 
@@ -126,6 +140,8 @@ all-day events and special types such as birthdays and focus time are skipped.
 
 ## Choose a direction
 
+<img src="screenshots/sync-menu.png" width="390" alt="Sync Data with Calendar menu with options to export, import all rows or import selected rows">
+
 ### Export Calendar Events to Sheet
 
 The menu action uses the saved window. For a one-time window, open **Sync
@@ -133,6 +149,13 @@ settings** and choose **This week** (Monday through Sunday), **Next month**,
 **Next 30 days** (including today) or custom dates. Both sidebar dates are
 inclusive in the selected time zone. **Export once** uses the confirmed dates
 without saving them. Save calendar or time zone changes before exporting.
+
+**Example export window**
+
+![Google Calendar week view with six color-coded events from Monday the 14th through Saturday the 19th](screenshots/calendar-week.png)
+
+To include every event shown here, choose the 14th as **From** and the 19th
+as **Through (inclusive)** in the sidebar.
 
 Export reads all result pages and appends unseen IDs below the last populated
 row. It preserves drafts, formulas, notes in other columns and rows absent from
@@ -182,6 +205,13 @@ counts appended rows. Skipped items may include unchanged matches, unsupported
 events or conflicts. Failed items need attention. A stopped run can include
 earlier successful writes. Check **Apps Script → Executions** for the full log,
 including details beyond the first ten messages.
+
+For example, importing six rows with blank IDs creates six events. Importing
+those rows again with their saved IDs updates the same six events.
+
+| First import | Repeat import |
+| --- | --- |
+| <img src="screenshots/import-created.png" width="351" alt="Six events created, none updated, skipped or failed"> | <img src="screenshots/import-updated.png" width="256" alt="Six events updated, none created, skipped or failed"> |
 
 | Problem | What to do |
 | --- | --- |
@@ -269,7 +299,13 @@ The [bound script](https://developers.google.com/apps-script/guides/bound) adds 
 
 ## Further reading
 
-- [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive ](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
+### Project posts on DEV
+
+- [Syncing a Spreadsheet with Google Calendar using Google Scripts to be (or at least try) more productive](https://dev.to/sarahcssiqueira/syncing-a-spreadsheet-with-google-calendar-using-google-scripts-to-be-or-at-least-try-more-productive-18cc)
+- **Coming soon** — A follow-up post about the synchronizer.
+
+### Other tutorials
+
 - [G Suite Pro Tips](https://workspace.google.com/blog/productivity-collaboration/g-suite-pro-tip-how-to-automatically-add-a-schedule-from-google-sheets-into-calendar)
 - [Google Sheets - Use Apps Script to Create Google Calendar Events Automatically](https://www.youtube.com/watch?v=FxxPq2wXcK4)
 
@@ -290,3 +326,7 @@ corresponding source under the terms of the license.
 Each release links to the matching TypeScript, sidebar, build scripts and
 [build instructions](docs/build.md). The standalone `main.js` includes the
 license text. Copies previously distributed under MIT retain their MIT permissions.
+
+---
+
+⭐ If this project saves you time, consider [giving it a star](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer)!
