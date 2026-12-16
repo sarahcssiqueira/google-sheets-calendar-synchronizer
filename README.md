@@ -1,7 +1,15 @@
 # Google Sheets & Google Calendar Synchronizer
 
-[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-blue)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/sarahcssiqueira/google-sheets-calendar-synchronizer?logo=github&color=8b5cf6)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/releases)
+[![CI on master](https://img.shields.io/github/actions/workflow/status/sarahcssiqueira/google-sheets-calendar-synchronizer/ci.yml?branch=master&logo=githubactions&logoColor=white&label=CI)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-f472b6)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/sarahcssiqueira/google-sheets-calendar-synchronizer?style=social)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/sarahcssiqueira/google-sheets-calendar-synchronizer?style=social)](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer/forks)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Google Sheets](https://img.shields.io/badge/Google%20Sheets-34A853?logo=googlesheets&logoColor=white)
+![Google Calendar](https://img.shields.io/badge/Google%20Calendar-4285F4?logo=googlecalendar&logoColor=white)
+![Google Apps Script](https://img.shields.io/badge/Apps%20Script-FBBC04?logo=googleappsscript&logoColor=white)
 
 Create and update Google Calendar events in bulk from Google Sheets, or bring
 events from Calendar into a spreadsheet for review.
@@ -290,3 +298,7 @@ corresponding source under the terms of the license.
 Each release links to the matching TypeScript, sidebar, build scripts and
 [build instructions](docs/build.md). The standalone `main.js` includes the
 license text. Copies previously distributed under MIT retain their MIT permissions.
+
+---
+
+⭐ If this project saves you time, consider [giving it a star](https://github.com/sarahcssiqueira/google-sheets-calendar-synchronizer)!
