@@ -195,6 +195,11 @@ For development, edit the sources in [src/](src/) and follow the
 [TypeScript workflow](docs/typescript.md) to regenerate `main.js`.
 Run the [build and compatibility checks](docs/build.md) before merging.
 
+## Release process
+
+See the [maintainer guide](docs/releases.md) for version tags, automatic
+changelog generation and publishing the standalone script.
+
 ## Branch naming
 
 Use `code/issue-number-short-description` in lowercase with hyphens between words.

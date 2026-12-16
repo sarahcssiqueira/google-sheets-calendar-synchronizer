@@ -1,0 +1,15 @@
+# GitHub groups merged pull requests when the tag workflow generates the changelog.
+changelog:
+  categories:
+    - title: Breaking changes
+      labels: [breaking-change]
+    - title: Features
+      labels: [enhancement]
+    - title: Fixes
+      labels: [bug]
+    - title: Documentation
+      labels: [documentation]
+    - title: Development and testing
+      labels: [testing, refactor, configuration, dependencies]
+    - title: Other changes
+      labels: ['*']
