@@ -67,12 +67,9 @@ archives. You don't need Node.js, npm, clasp or the Apps Script **Deploy** butto
 
 ![Opening the bound Apps Script editor](screenshots/access-google-script-editor.png)
 
-<details>
-<summary>See the Sync settings sidebar</summary>
+**Sync settings sidebar**
 
 <img src="screenshots/sync-settings.png" width="320" alt="Sync settings for the Events tab with the demo calendar, São Paulo time zone and a custom January 2027 export window">
-
-</details>
 
 ## Create your first event
 
@@ -153,15 +150,12 @@ settings** and choose **This week** (Monday through Sunday), **Next month**,
 inclusive in the selected time zone. **Export once** uses the confirmed dates
 without saving them. Save calendar or time zone changes before exporting.
 
-<details>
-<summary>Example of a week to export from Google Calendar</summary>
+**Example export window**
 
 ![Google Calendar week view with six color-coded events from Monday the 14th through Saturday the 19th](screenshots/calendar-week.png)
 
 To include every event shown here, choose the 14th as **From** and the 19th
 as **Through (inclusive)** in the sidebar.
-
-</details>
 
 Export reads all result pages and appends unseen IDs below the last populated
 row. It preserves drafts, formulas, notes in other columns and rows absent from
