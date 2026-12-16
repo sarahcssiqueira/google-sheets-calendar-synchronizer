@@ -14,6 +14,8 @@
 Create and update Google Calendar events in bulk from Google Sheets, or bring
 events from Calendar into a spreadsheet for review.
 
+![Six events ready to import from Google Sheets, with blank Event ID cells and a color for each event](screenshots/event-template.png)
+
 ## Features
 
 Use the **Sync Data with Calendar** menu in Google Sheets to:
@@ -134,6 +136,8 @@ all-day events and special types such as birthdays and focus time are skipped.
 
 ## Choose a direction
 
+<img src="screenshots/sync-menu.png" width="390" alt="Sync Data with Calendar menu with options to export, import all rows or import selected rows">
+
 ### Export Calendar Events to Sheet
 
 The menu action uses the saved window. For a one-time window, open **Sync
@@ -141,6 +145,16 @@ settings** and choose **This week** (Monday through Sunday), **Next month**,
 **Next 30 days** (including today) or custom dates. Both sidebar dates are
 inclusive in the selected time zone. **Export once** uses the confirmed dates
 without saving them. Save calendar or time zone changes before exporting.
+
+<details>
+<summary>Example of a week to export from Google Calendar</summary>
+
+![Google Calendar week view with six color-coded events from Monday the 14th through Saturday the 19th](screenshots/calendar-week.png)
+
+To include every event shown here, choose the 14th as **From** and the 19th
+as **Through (inclusive)** in the sidebar.
+
+</details>
 
 Export reads all result pages and appends unseen IDs below the last populated
 row. It preserves drafts, formulas, notes in other columns and rows absent from
@@ -190,6 +204,13 @@ counts appended rows. Skipped items may include unchanged matches, unsupported
 events or conflicts. Failed items need attention. A stopped run can include
 earlier successful writes. Check **Apps Script → Executions** for the full log,
 including details beyond the first ten messages.
+
+For example, importing six rows with blank IDs creates six events. Importing
+those rows again with their saved IDs updates the same six events.
+
+| First import | Repeat import |
+| --- | --- |
+| <img src="screenshots/import-created.png" width="351" alt="Six events created, none updated, skipped or failed"> | <img src="screenshots/import-updated.png" width="256" alt="Six events updated, none created, skipped or failed"> |
 
 | Problem | What to do |
 | --- | --- |
